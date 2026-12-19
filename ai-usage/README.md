@@ -6,5 +6,6 @@ implementation, testing, documentation, and final review.
 - [Phase 1: brainstorming, scope, and mockup](phase-1-brainstorming.md)
 - [Phase 2: design spec, build plan, and build](phase-2-spec-plan-and-build.md)
 - [Phase 3: review and fixes](phase-3-review-and-fixes.md)
+- [Phase 4: deployment preparation](phase-4-deployment.md)
 
 Each phase explains the prompt, the AI output, and how the output was used.

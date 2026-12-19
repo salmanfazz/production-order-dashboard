@@ -298,6 +298,10 @@ Deployment plan:
 9. Test the main flow: list orders, filter, search, sort, create order,
    update status, and view activity history.
 
+Phase 4 deployment preparation is recorded in
+[ai-usage/phase-4-deployment.md](ai-usage/phase-4-deployment.md). The live
+demo URL will be added only after hosted verification passes.
+
 I would not call deployment done until the hosted frontend, hosted API,
 database connection, CORS origin, and demo login are tested together.
 Local success is not enough because serverless hosting can behave
@@ -316,6 +320,7 @@ To keep this README clean and focused on the product, the detailed AI usage expl
 - [Phase 1: brainstorming, scope, and mockup](ai-usage/phase-1-brainstorming.md)
 - [Phase 2: design spec, build plan, and build](ai-usage/phase-2-spec-plan-and-build.md)
 - [Phase 3: review and fixes](ai-usage/phase-3-review-and-fixes.md)
+- [Phase 4: deployment preparation](ai-usage/phase-4-deployment.md)
 
 Each phase explains the prompt, the AI output, and how the output was used.
 
