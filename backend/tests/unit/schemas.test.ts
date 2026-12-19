@@ -130,7 +130,7 @@ describe("listQuerySchema", () => {
   });
 
   it("validates sort and dir", () => {
-    for (const sort of ["priority", "due", "newest"]) {
+    for (const sort of ["priority", "due", "id", "product", "quantity", "status", "newest"]) {
       expect(listQuerySchema.parse({ sort }).sort).toBe(sort);
     }
     expect(listQuerySchema.safeParse({ sort: "name" }).success).toBe(false);

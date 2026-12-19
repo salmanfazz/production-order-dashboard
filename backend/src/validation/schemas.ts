@@ -10,7 +10,7 @@ const MSG = {
   dueDatePast: "The due date is in the past. Pick today or later.",
   status: "Pick a valid status.",
   listStatus: "Use Pending, In Progress, Completed or open.",
-  sort: "Use priority, due or newest.",
+  sort: "Use priority, due, id, product, quantity, status or newest.",
   dir: "Use default or reverse.",
   page: "Use a whole number of 1 or more.",
   pageSize: "Use a whole number from 1 to 100.",
@@ -20,6 +20,9 @@ const MSG = {
   email: "Enter a valid email address.",
   password: "Enter your password.",
 } as const;
+
+/** The sort keys the list accepts. `priority` is scored in memory; the others are SQL ORDER BY clauses. */
+export const LIST_SORTS = ["priority", "due", "id", "product", "quantity", "status", "newest"] as const;
 
 const MAX_PRODUCT = 80;
 const MAX_QUANTITY = 1_000_000;
@@ -77,7 +80,7 @@ export const listQuerySchema = z
       .max(MAX_QUERY, { error: MSG.q })
       .transform(emptyToUndefined)
       .optional(),
-    sort: z.enum(["priority", "due", "newest"], { error: MSG.sort }).default("priority"),
+    sort: z.enum(LIST_SORTS, { error: MSG.sort }).default("priority"),
     dir: z.enum(["default", "reverse"], { error: MSG.dir }).default("default"),
     dueFrom: optionalDate,
     dueTo: optionalDate,

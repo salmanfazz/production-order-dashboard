@@ -1,6 +1,9 @@
 import type { Pool, PoolClient } from "pg";
 import type { Counts, Order, Status } from "../domain/types";
 
+/** The sort keys `listPage` handles (every list sort except `priority`, which is scored in memory). */
+export type PageSort = "due" | "id" | "product" | "quantity" | "status" | "newest";
+
 export interface OrderFilter {
   status?: Status | "open";
   q?: string;
@@ -89,7 +92,7 @@ export function createOrderRepository(pool: Pool) {
 
     async listPage(
       f: OrderFilter,
-      o: { sort: "due" | "newest"; reverse: boolean; limit: number; offset: number },
+      o: { sort: PageSort; reverse: boolean; limit: number; offset: number },
     ): Promise<Order[]> {
       const w = where(f);
       // Each key has a natural first direction; `reverse` flips the whole order, tie-break included.

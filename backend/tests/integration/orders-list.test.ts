@@ -115,6 +115,23 @@ describe("GET /api/orders", () => {
     expect(ids(await get("?sort=due&pageSize=2&page=2"))).toEqual(orders(1002, 1006));
   });
 
+  it("sorts by order id, product, quantity and status, and reverses each", async () => {
+    expect(ids(await get("?sort=id"))).toEqual(orders(1001, 1002, 1003, 1004, 1005, 1006));
+    expect(ids(await get("?sort=id&dir=reverse"))).toEqual(orders(1006, 1005, 1004, 1003, 1002, 1001));
+    expect(ids(await get("?sort=product"))).toEqual(orders(1003, 1005, 1004, 1006, 1001, 1002));
+    expect(ids(await get("?sort=product&dir=reverse"))).toEqual(orders(1002, 1001, 1006, 1004, 1005, 1003));
+    expect(ids(await get("?sort=quantity"))).toEqual(orders(1003, 1005, 1002, 1001, 1006, 1004));
+    expect(ids(await get("?sort=quantity&dir=reverse"))).toEqual(orders(1004, 1006, 1001, 1002, 1005, 1003));
+    expect(ids(await get("?sort=status"))).toEqual(orders(1002, 1003, 1006, 1001, 1004, 1005));
+    expect(ids(await get("?sort=status&dir=reverse"))).toEqual(orders(1005, 1004, 1001, 1006, 1003, 1002));
+  });
+
+  it("pages and filters the new sorts, with the due-date range", async () => {
+    expect(ids(await get("?sort=quantity&pageSize=2&page=2"))).toEqual(orders(1002, 1001));
+    expect(ids(await get("?sort=product&status=Pending"))).toEqual(orders(1003, 1006, 1002));
+    expect(ids(await get("?sort=quantity&dueFrom=2026-12-14&dueTo=2026-12-22"))).toEqual(orders(1002, 1001, 1006, 1004));
+  });
+
   it("filters by status and by search text", async () => {
     expect(ids(await get("?status=Completed"))).toEqual(orders(1005));
     expect(ids(await get("?status=Completed&sort=due"))).toEqual(orders(1005));

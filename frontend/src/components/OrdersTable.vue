@@ -3,20 +3,45 @@ import { nextTick, ref, watch } from "vue";
 import type { OrderDto, Status } from "../api/types";
 import { formatDue } from "../lib/dates";
 import { scrollBehavior } from "../lib/motion";
+import { ariaSortOf, type SortKey } from "../lib/sorting";
 import CompleteDialog from "./CompleteDialog.vue";
 import LevelPill from "./LevelPill.vue";
 import OverdueBadge from "./OverdueBadge.vue";
+import SortHeader from "./SortHeader.vue";
 import StatusPill from "./StatusPill.vue";
 
-const props = defineProps<{ items: OrderDto[]; selectedId: string | null; revealId: string | null }>();
+const props = defineProps<{
+  items: OrderDto[];
+  selectedId: string | null;
+  revealId: string | null;
+  /** The active sort and its direction. Left out, no column shows as sorted. */
+  sort?: SortKey | null;
+  reverse?: boolean;
+}>();
 
-const emit = defineEmits<{ select: [id: string]; "status-change": [id: string, to: Status]; info: [] }>();
+const emit = defineEmits<{ select: [id: string]; "status-change": [id: string, to: Status]; info: []; sort: [key: SortKey] }>();
 
 interface Action {
   label: string;
   aria: string;
   to: Status;
   primary: boolean;
+}
+
+const COLUMNS: { key: SortKey; cls: string }[] = [
+  { key: "id", cls: "w-id" },
+  { key: "product", cls: "w-product" },
+  { key: "quantity", cls: "w-qty num" },
+  { key: "status", cls: "w-status" },
+  { key: "due", cls: "w-due" },
+];
+
+function isActive(key: SortKey): boolean {
+  return props.sort === key;
+}
+
+function ariaSort(key: SortKey) {
+  return ariaSortOf(key, isActive(key), props.reverse ?? false);
 }
 
 function actionsFor(o: OrderDto): Action[] {
@@ -130,13 +155,12 @@ watch(
       </caption>
       <thead>
         <tr>
-          <th scope="col" class="w-id">Order ID</th>
-          <th scope="col" class="w-product">Product</th>
-          <th scope="col" class="w-qty num">Quantity</th>
-          <th scope="col" class="w-status">Status</th>
-          <th scope="col" class="w-due">Due date</th>
-          <th scope="col" class="w-priority">
-            <span class="head-info">Priority
+          <th v-for="c in COLUMNS" :key="c.key" scope="col" :class="c.cls" :aria-sort="ariaSort(c.key)">
+            <SortHeader :sort-key="c.key" :active="isActive(c.key)" :reverse="reverse ?? false" @sort="emit('sort', $event)" />
+          </th>
+          <th scope="col" class="w-priority" :aria-sort="ariaSort('priority')">
+            <span class="head-info">
+              <SortHeader sort-key="priority" :active="isActive('priority')" :reverse="reverse ?? false" @sort="emit('sort', $event)" />
               <button id="btn-score-col" type="button" class="info" aria-label="How the score is built" @click="emit('info')">
                 <span aria-hidden="true" class="mark">?</span>
               </button>
@@ -230,6 +254,10 @@ table {
   border-collapse: collapse;
   width: 100%;
   min-width: 1110px;
+}
+
+th.num {
+  text-align: right;
 }
 
 th {

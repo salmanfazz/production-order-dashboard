@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from "vue";
-import type { SortKey, StatusFilter } from "../stores/orders";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { formatDate } from "../lib/dates";
+import type { StatusFilter } from "../stores/orders";
 import { useOrdersStore } from "../stores/orders";
 
 const SEARCH_DELAY_MS = 300;
@@ -77,18 +78,37 @@ function clearSearch(): void {
   search.value = "";
 }
 
-const sorts: { key: SortKey; label: string }[] = [
-  { key: "priority", label: "Priority" },
-  { key: "due", label: "Due date" },
-  { key: "newest", label: "Newest" },
-];
+// The due-date control is one button. It opens a small panel with the two date pickers; fill in one or both.
+const rangeOpen = ref(false);
+const rangeBox = ref<HTMLElement | null>(null);
+const rangeButton = ref<HTMLButtonElement | null>(null);
 
-function sortLabel(key: SortKey, label: string): string {
-  if (orders.query.sort !== key) return label;
-  return orders.query.reverse ? `${label} ↑` : `${label} ↓`;
+const rangeLabel = computed(() => {
+  const { from, to } = orders.appliedRange;
+  if (from && to) return `${formatDate(from)} to ${formatDate(to)}`;
+  if (from) return `From ${formatDate(from)}`;
+  if (to) return `Until ${formatDate(to)}`;
+  return "Any date";
+});
+
+function closeRange(returnFocus: boolean): void {
+  rangeOpen.value = false;
+  if (returnFocus) void nextTick(() => rangeButton.value?.focus());
 }
 
+function toggleRange(): void {
+  if (rangeOpen.value) closeRange(false);
+  else rangeOpen.value = true;
+}
+
+function onDocumentClick(event: MouseEvent): void {
+  if (rangeOpen.value && event.target instanceof Node && !rangeBox.value?.contains(event.target)) closeRange(false);
+}
+
+onMounted(() => document.addEventListener("click", onDocumentClick));
+
 onBeforeUnmount(() => {
+  document.removeEventListener("click", onDocumentClick);
   clearTimeout(timer);
   clearTimeout(rangeTimer);
 });
@@ -110,19 +130,40 @@ onBeforeUnmount(() => {
           {{ f }} {{ countOf(f) }}
         </button>
       </div>
-      <div role="group" aria-label="Sort orders" class="chips">
-          <span class="sort-title">Sort by</span>
-          <button v-for="srt in sorts" :key="srt.key" type="button" class="chip" :class="{ on: orders.query.sort === srt.key }" :aria-pressed="orders.query.sort === srt.key" @click="orders.setSort(srt.key)">{{ sortLabel(srt.key, srt.label) }}</button>
-        </div>
-        <div class="range">
-          <span class="range-title">Due date</span>
-          <div class="range-fields">
-            <div class="field"><label for="f-due-from">Due from</label><input id="f-due-from" v-model="dueFrom" type="date" :aria-invalid="orders.rangeError !== null" :aria-describedby="orders.rangeError ? 'f-range-error' : undefined" /></div>
-            <div class="field"><label for="f-due-to">Due to</label><input id="f-due-to" v-model="dueTo" type="date" :aria-invalid="orders.rangeError !== null" /></div>
+      <div ref="rangeBox" class="range" @keydown.esc="closeRange(true)">
+        <span id="f-range-label" class="range-title">Due date</span>
+        <button
+          ref="rangeButton"
+          type="button"
+          class="chip range-button"
+          :class="{ on: orders.rangeActive, bad: orders.rangeError !== null }"
+          :aria-expanded="rangeOpen"
+          aria-controls="f-range-panel"
+          aria-labelledby="f-range-label f-range-value"
+          :aria-invalid="orders.rangeError !== null"
+          :aria-describedby="orders.rangeError ? 'f-range-error' : undefined"
+          @click="toggleRange"
+        >
+          <span id="f-range-value">{{ rangeLabel }}</span>
+          <span aria-hidden="true" class="caret">▾</span>
+        </button>
+        <div v-if="rangeOpen" id="f-range-panel" class="range-panel" role="group" aria-label="Filter by due date">
+          <div class="field">
+            <label for="f-due-from">From</label>
+            <input id="f-due-from" v-model="dueFrom" type="date" :aria-invalid="orders.rangeError !== null" />
+          </div>
+          <div class="field">
+            <label for="f-due-to">To</label>
+            <input id="f-due-to" v-model="dueTo" type="date" :aria-invalid="orders.rangeError !== null" />
+          </div>
+          <p class="range-help">Fill in one date or both.</p>
+          <div class="range-actions">
             <button type="button" class="chip" :disabled="!rangeSet" @click="clearRange">Clear range</button>
+            <button type="button" class="chip on" @click="closeRange(true)">Done</button>
           </div>
         </div>
-        <div class="search">
+      </div>
+      <div class="search">
         <label for="f-search">Search by ID or product</label>
         <input
           id="f-search"
@@ -264,7 +305,6 @@ onBeforeUnmount(() => {
 }
 
 .range-error {
-  flex: 1 1 100%;
   margin: 0;
   font-size: 13px;
   color: var(--color-error);

@@ -4,6 +4,7 @@ import { createMemoryHistory } from "vue-router";
 import { nextTick } from "vue";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import OrdersTable from "../src/components/OrdersTable.vue";
+import type { SortKey } from "../src/lib/sorting";
 import { createAppRouter } from "../src/router";
 import { setOrdersApi } from "../src/stores/orders";
 import DashboardView from "../src/views/DashboardView.vue";
@@ -16,7 +17,7 @@ const ITEMS = [
   order("ORD-1004", "In Progress", { dueDate: "2026-12-14", daysUntilDue: -2, overdue: true }),
 ];
 
-function mountTable(props: Partial<{ selectedId: string | null; revealId: string | null }> = {}) {
+function mountTable(props: Partial<{ selectedId: string | null; revealId: string | null; sort: SortKey | null; reverse: boolean }> = {}) {
   return mount(OrdersTable, { props: { items: ITEMS, selectedId: null, revealId: null, ...props }, attachTo: document.body });
 }
 
@@ -27,8 +28,51 @@ function row(wrapper: ReturnType<typeof mountTable>, id: string) {
 describe("OrdersTable", () => {
   it("has the seven headers in order", () => {
     const wrapper = mountTable();
-    const heads = wrapper.findAll("th").map((th) => th.text().replace("?", "").trim());
+    const heads = wrapper.findAll("th").map((th) => th.text().replace(/[?↕↑↓]/g, "").trim());
     expect(heads).toEqual(["Order ID", "Product", "Quantity", "Status", "Due date", "Priority", "Action"]);
+    wrapper.unmount();
+  });
+
+  it("makes every column but Action a sort button and marks none as sorted by default", () => {
+    const wrapper = mountTable();
+    const sorts = wrapper.findAll("th button.sort");
+    expect(sorts.map((b) => b.attributes("aria-label"))).toEqual([
+      "Sort by Order ID, lowest first",
+      "Sort by Product, A to Z",
+      "Sort by Quantity, largest first",
+      "Sort by Status, Pending first",
+      "Sort by Due date, soonest first",
+      "Sort by Priority, highest first",
+    ]);
+    expect(wrapper.findAll("th").map((th) => th.attributes("aria-sort"))).toEqual([
+      "none", "none", "none", "none", "none", "none", undefined,
+    ]);
+    wrapper.unmount();
+  });
+
+  it("emits the column's key when a heading is clicked", async () => {
+    const wrapper = mountTable();
+    for (const label of ["Order ID", "Product", "Quantity", "Status", "Due date", "Priority"]) {
+      await wrapper.findAll("th button.sort").find((b) => b.text().startsWith(label))!.trigger("click");
+    }
+    expect(wrapper.emitted("sort")!.map((e) => e[0])).toEqual(["id", "product", "quantity", "status", "due", "priority"]);
+    wrapper.unmount();
+  });
+
+  it("shows the active column with its arrow, aria-sort and the reverse wording", async () => {
+    const wrapper = mountTable({ sort: "due", reverse: false });
+    const due = () => wrapper.findAll("th").find((th) => th.text().startsWith("Due date"))!;
+    expect(due().attributes("aria-sort")).toBe("ascending");
+    expect(due().text()).toBe("Due date↑");
+    expect(due().get("button").attributes("aria-label")).toBe("Sort by Due date, soonest first. Select again to reverse.");
+    await wrapper.setProps({ reverse: true });
+    expect(due().attributes("aria-sort")).toBe("descending");
+    expect(due().text()).toBe("Due date↓");
+    expect(due().get("button").attributes("aria-label")).toBe("Sort by Due date, latest first. Select again to reverse.");
+    await wrapper.setProps({ sort: "priority", reverse: false });
+    const prio = wrapper.findAll("th").find((th) => th.text().startsWith("Priority"))!;
+    expect(prio.attributes("aria-sort")).toBe("descending");
+    expect(due().attributes("aria-sort")).toBe("none");
     wrapper.unmount();
   });
 

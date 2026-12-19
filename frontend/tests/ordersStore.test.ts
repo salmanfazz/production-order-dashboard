@@ -664,7 +664,7 @@ describe("changeStatus", () => {
 describe("createOrder", () => {
   const input = { product: "Gasket", quantity: 40, dueDate: "2026-12-30" };
 
-  it("posts, resets the view to newest-first, reveals the new order and refreshes", async () => {
+  it("posts, resets the view to highest order ID first, reveals the new order and refreshes", async () => {
     answerLists(client, [order("ORD-1007")]);
     client.post.mockResolvedValue(order("ORD-1007"));
     const s = useOrdersStore();
@@ -677,10 +677,10 @@ describe("createOrder", () => {
     await s.createOrder(input);
 
     expect(client.post).toHaveBeenCalledWith("/api/orders", input);
-    expect(s.query).toMatchObject({ filter: "All", q: "", sort: "newest", reverse: false, page: 1 });
+    expect(s.query).toMatchObject({ filter: "All", q: "", sort: "id", reverse: true, page: 1 });
     expect(s.revealId).toBe("ORD-1007");
     expect(s.notice).toMatchObject({ kind: "ok", text: "ORD-1007 was created." });
-    expect(client.get).toHaveBeenCalledWith("/api/orders", { page: 1, pageSize: 20, sort: "newest" });
+    expect(client.get).toHaveBeenCalledWith("/api/orders", { page: 1, pageSize: 20, sort: "id", dir: "reverse" });
     expect(client.get).toHaveBeenCalledWith("/api/orders", { status: "open", sort: "priority", pageSize: 3 });
     vi.advanceTimersByTime(8000);
     expect(s.notice).toBeNull();

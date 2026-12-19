@@ -6,7 +6,8 @@ import type { ApiClient, QueryParams } from "../api/client";
 import { isRealDate } from "../lib/dates";
 import type { Counts, HistoryResponse, ListResponse, OrderDto, OrderEvent, Status } from "../api/types";
 
-export type SortKey = "priority" | "due" | "newest";
+export type { SortKey } from "../lib/sorting";
+import type { SortKey } from "../lib/sorting";
 export type StatusFilter = "All" | Status;
 
 export interface OrdersQuery {
@@ -330,7 +331,7 @@ export const useOrdersStore = defineStore("orders", () => {
     const created = await client().post<OrderDto>("/api/orders", input);
     if (startedIn !== generation) return;
     resetDueRange();
-    query.value = { ...query.value, page: 1, filter: "All", q: "", sort: "newest", reverse: false };
+    query.value = { ...query.value, page: 1, filter: "All", q: "", sort: "id", reverse: true };
     revealId.value = created.id;
     setNotice({ kind: "ok", text: `${created.id} was created.` });
     await refresh();

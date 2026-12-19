@@ -67,7 +67,7 @@ onMounted(() => {
       <section class="orders" aria-labelledby="ord-h">
         <div class="heading">
           <h2 id="ord-h">All orders</h2>
-          <span>Click a row to see its score breakdown and history.</span>
+          <span>Click a row to see its score breakdown and history. Click a column heading to sort by it, and again to reverse.</span>
           <span class="swipe">Slide the table sideways to see quantity, status, due date, priority and actions.</span>
         </div>
 
@@ -80,6 +80,9 @@ onMounted(() => {
           :items="orders.items"
           :selected-id="orders.selectedId"
           :reveal-id="newOrderOpen ? heldReveal : orders.revealId"
+          :sort="orders.query.sort"
+          :reverse="orders.query.reverse"
+          @sort="orders.setSort"
           @select="toggleSelect"
           @status-change="orders.changeStatus"
           @info="openScoreInfo('#btn-score-col')"

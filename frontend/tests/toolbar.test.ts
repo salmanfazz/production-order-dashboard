@@ -22,7 +22,11 @@ async function mountToolbar() {
   const store = useOrdersStore();
   await store.fetch();
   client.get.mockClear();
-  return { store, wrapper: mount(OrdersToolbar) };
+  return { store, wrapper: mount(OrdersToolbar, { attachTo: document.body }) };
+}
+
+async function openRange(wrapper: ReturnType<typeof mount>) {
+  await wrapper.get("button.range-button").trigger("click");
 }
 
 function button(wrapper: ReturnType<typeof mount>, text: string) {
@@ -83,21 +87,63 @@ describe("OrdersToolbar", () => {
     wrapper.unmount();
   });
 
-  it("calls setSort and shows the direction on the active sort", async () => {
-    const { wrapper, store } = await mountToolbar();
-    expect(wrapper.text()).toContain("Sort by");
-    const due = wrapper.findAll("button").find((x) => x.text().startsWith("Due date"))!;
-    await due.trigger("click");
-    expect(store.query.sort).toBe("due");
+  it("no longer has sort buttons: sorting lives in the table headings", async () => {
+    const { wrapper } = await mountToolbar();
+    expect(wrapper.find('[aria-label="Sort orders"]').exists()).toBe(false);
+    expect(wrapper.text()).not.toContain("Sort by");
     wrapper.unmount();
   });
 });
 
 describe("OrdersToolbar due-date range", () => {
+  it("is one Due date button that shows Any date, and opens the two pickers only when clicked", async () => {
+    const { wrapper } = await mountToolbar();
+    const toggle = wrapper.get("button.range-button");
+    expect(toggle.text()).toContain("Any date");
+    expect(toggle.attributes("aria-expanded")).toBe("false");
+    expect(wrapper.find("#f-due-from").exists()).toBe(false);
+    expect(wrapper.find("#f-due-to").exists()).toBe(false);
+    await toggle.trigger("click");
+    expect(toggle.attributes("aria-expanded")).toBe("true");
+    expect(wrapper.find("#f-due-from").exists()).toBe(true);
+    expect(wrapper.find("#f-due-to").exists()).toBe(true);
+    wrapper.unmount();
+  });
+
+  it("closes on Escape (focus returns to the button), on Done and on a click outside", async () => {
+    const { wrapper } = await mountToolbar();
+    const toggle = wrapper.get("button.range-button");
+    await openRange(wrapper);
+    await wrapper.get("#f-due-from").trigger("keydown", { key: "Escape" });
+    expect(wrapper.find("#f-range-panel").exists()).toBe(false);
+    await wrapper.vm.$nextTick();
+    expect(document.activeElement).toBe(toggle.element);
+    await openRange(wrapper);
+    await button(wrapper, "Done").trigger("click");
+    expect(wrapper.find("#f-range-panel").exists()).toBe(false);
+    await openRange(wrapper);
+    document.body.click();
+    await wrapper.vm.$nextTick();
+    expect(wrapper.find("#f-range-panel").exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  it("summarises the applied range on the button", async () => {
+    const { wrapper, store } = await mountToolbar();
+    await store.setDueRange("2026-12-10", "");
+    expect(wrapper.get("button.range-button").text()).toContain("From Thu 10 Dec");
+    await store.setDueRange("", "2026-12-20");
+    expect(wrapper.get("button.range-button").text()).toContain("Until Sun 20 Dec");
+    await store.setDueRange("2026-12-10", "2026-12-20");
+    expect(wrapper.get("button.range-button").text()).toContain("Thu 10 Dec to Sun 20 Dec");
+    wrapper.unmount();
+  });
+
   it("has labelled From and To date pickers and a Clear range button that starts disabled", async () => {
     const { wrapper } = await mountToolbar();
-    expect(wrapper.get("label[for=f-due-from]").text()).toBe("Due from");
-    expect(wrapper.get("label[for=f-due-to]").text()).toBe("Due to");
+    await openRange(wrapper);
+    expect(wrapper.get("label[for=f-due-from]").text()).toBe("From");
+    expect(wrapper.get("label[for=f-due-to]").text()).toBe("To");
     expect(wrapper.get("#f-due-from").attributes("type")).toBe("date");
     expect(wrapper.get("#f-due-to").attributes("type")).toBe("date");
     expect(button(wrapper, "Clear range").attributes("disabled")).toBeDefined();
@@ -106,6 +152,7 @@ describe("OrdersToolbar due-date range", () => {
 
   it("filters once, 300 ms after a date is picked, together with the other filters", async () => {
     const { wrapper, store } = await mountToolbar();
+    await openRange(wrapper);
     await store.setFilter("Pending");
     client.get.mockClear();
     await wrapper.get("#f-due-from").setValue("2026-12-10");
@@ -124,13 +171,14 @@ describe("OrdersToolbar due-date range", () => {
 
   it("shows a clear message and sends nothing when From is after To, then recovers", async () => {
     const { wrapper, store } = await mountToolbar();
+    await openRange(wrapper);
     await wrapper.get("#f-due-from").setValue("2026-12-20");
     await wrapper.get("#f-due-to").setValue("2026-12-10");
     await vi.advanceTimersByTimeAsync(300);
     expect(client.get).not.toHaveBeenCalled();
     expect(wrapper.get("[role=alert]").text()).toBe(RANGE_MESSAGE);
     expect(wrapper.get("#f-due-from").attributes("aria-invalid")).toBe("true");
-    expect(wrapper.get("#f-due-from").attributes("aria-describedby")).toBe("f-range-error");
+    expect(wrapper.get("button.range-button").attributes("aria-describedby")).toBe("f-range-error");
     expect(store.error).toBeNull();
     await wrapper.get("#f-due-from").setValue("2026-12-05");
     await vi.advanceTimersByTimeAsync(300);
@@ -141,6 +189,7 @@ describe("OrdersToolbar due-date range", () => {
 
   it("Clear range empties both pickers, removes the message and refetches without dates", async () => {
     const { wrapper, store } = await mountToolbar();
+    await openRange(wrapper);
     await wrapper.get("#f-due-from").setValue("2026-12-10");
     await wrapper.get("#f-due-to").setValue("2026-12-20");
     await vi.advanceTimersByTimeAsync(300);
@@ -161,6 +210,7 @@ describe("OrdersToolbar due-date range", () => {
 
   it("empties the pickers when the store clears the range itself", async () => {
     const { wrapper, store } = await mountToolbar();
+    await openRange(wrapper);
     await wrapper.get("#f-due-from").setValue("2026-12-10");
     await vi.advanceTimersByTimeAsync(300);
     await store.clearFilters();
@@ -171,6 +221,7 @@ describe("OrdersToolbar due-date range", () => {
 
   it("does not filter after unmount", async () => {
     const { wrapper } = await mountToolbar();
+    await openRange(wrapper);
     await wrapper.get("#f-due-from").setValue("2026-12-10");
     wrapper.unmount();
     await vi.advanceTimersByTimeAsync(500);
