@@ -496,6 +496,29 @@ describe("changeStatus", () => {
     expect(s.notice).toMatchObject({ kind: "ok", text: "ORD-1002 is back to Pending." });
   });
 
+  it("completing an order offers no undo, so nothing can move it back out of Completed", async () => {
+    const s = await loaded([order("ORD-1002", "In Progress")]);
+    client.patch.mockResolvedValue(order("ORD-1002", "Completed"));
+    await s.changeStatus("ORD-1002", "Completed");
+    expect(s.notice).toMatchObject({ kind: "ok", text: "ORD-1002 is now Completed." });
+    expect(s.notice?.undo).toBeUndefined();
+    expect(client.patch).toHaveBeenCalledTimes(1);
+  });
+
+  it("Set to pending offers an undo that goes back to In Progress", async () => {
+    const s = await loaded([order("ORD-1002", "In Progress")]);
+    client.patch.mockResolvedValue(order("ORD-1002", "Pending"));
+    answerLists(client, [order("ORD-1002", "Pending")]);
+    await s.changeStatus("ORD-1002", "Pending");
+    expect(typeof s.notice?.undo).toBe("function");
+    client.patch.mockClear();
+    client.patch.mockResolvedValue(order("ORD-1002", "In Progress"));
+    await s.notice?.undo?.();
+    expect(client.patch).toHaveBeenCalledWith("/api/orders/ORD-1002", { status: "In Progress" });
+    expect(s.notice).toMatchObject({ text: "ORD-1002 is back to In Progress." });
+    expect(s.notice?.undo).toBeUndefined();
+  });
+
   it("retry still works after a 409 refresh dropped the row", async () => {
     const s = await loaded([order("ORD-1002", "Pending")]);
     client.patch.mockRejectedValueOnce(new ApiError(409, "ORD-1002 cannot move to Completed."));
@@ -508,6 +531,7 @@ describe("changeStatus", () => {
     await s.notice?.retry?.();
     expect(client.patch).toHaveBeenCalledWith("/api/orders/ORD-1002", { status: "Completed" });
     expect(s.notice).toMatchObject({ kind: "ok", text: "ORD-1002 is now Completed." });
+    expect(s.notice?.undo).toBeUndefined();
   });
 
   it("does nothing for an unknown order or an unchanged status", async () => {

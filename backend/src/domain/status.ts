@@ -1,9 +1,10 @@
 import type { Status } from "./types";
 
+// Completed is final: nothing leaves it.
 const TRANSITIONS: Record<Status, readonly Status[]> = {
   Pending: ["In Progress"],
   "In Progress": ["Pending", "Completed"],
-  Completed: ["In Progress"],
+  Completed: [],
 };
 
 export function canTransition(from: Status, to: Status): boolean {

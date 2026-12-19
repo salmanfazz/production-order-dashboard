@@ -127,7 +127,7 @@ GET /api/orders?status=Pending&search=hinge&sort=priority&page=1&pageSize=20
 |---|---|
 | Pending | In Progress |
 | In Progress | Pending, Completed |
-| Completed | In Progress (Reopen) |
+| Completed | None. Completed is final. |
 
 Illegal status changes return `409 Conflict`.
 
@@ -235,8 +235,8 @@ Current test counts:
 
 | Suite | Result |
 |---|---:|
-| Backend | 213 passed |
-| Frontend | 244 passed |
+| Backend | 216 passed |
+| Frontend | 256 passed |
 
 Tests cover API validation, status rules, priority scoring, authentication, history, frontend states, dialogs, pagination, and error handling.
 

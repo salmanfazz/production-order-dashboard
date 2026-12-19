@@ -10,7 +10,7 @@ const table: Array<[Status, Status, boolean]> = [
   ["In Progress", "In Progress", false],
   ["In Progress", "Completed", true],
   ["Completed", "Pending", false],
-  ["Completed", "In Progress", true],
+  ["Completed", "In Progress", false],
   ["Completed", "Completed", false],
 ];
 

@@ -3,6 +3,7 @@ import { nextTick, ref, watch } from "vue";
 import type { OrderDto, Status } from "../api/types";
 import { formatDue } from "../lib/dates";
 import { scrollBehavior } from "../lib/motion";
+import CompleteDialog from "./CompleteDialog.vue";
 import LevelPill from "./LevelPill.vue";
 import StatusPill from "./StatusPill.vue";
 
@@ -27,7 +28,8 @@ function actionsFor(o: OrderDto): Action[] {
       { label: "Complete", aria: `Complete ${o.id}`, to: "Completed", primary: true },
     ];
   }
-  return [{ label: "Reopen", aria: `Reopen ${o.id} as in progress`, to: "In Progress", primary: false }];
+  // Completed is final: there is nothing to do with the order.
+  return [];
 }
 
 function idAria(o: OrderDto): string {
@@ -68,7 +70,24 @@ function restoreFocus(): void {
   target?.focus({ preventScroll: true });
 }
 
-async function onAction(id: string, to: Status): Promise<void> {
+// Complete cannot be undone, so it asks first. Nothing is emitted until the user confirms.
+const completing = ref<string | null>(null);
+
+function onAction(id: string, to: Status): void {
+  if (to === "Completed") {
+    completing.value = id;
+    return;
+  }
+  void sendChange(id, to);
+}
+
+function confirmComplete(): void {
+  const id = completing.value;
+  completing.value = null;
+  if (id !== null) void sendChange(id, "Completed");
+}
+
+async function sendChange(id: string, to: Status): Promise<void> {
   actedRow = id;
   actedUntil = Date.now() + FOCUS_WINDOW_MS;
   emit("status-change", id, to);
@@ -171,7 +190,7 @@ watch(
             </div>
           </td>
           <td>
-            <div class="actions">
+            <div v-if="actionsFor(o).length > 0" class="actions">
               <button
                 v-for="a in actionsFor(o)"
                 :key="a.to"
@@ -188,6 +207,13 @@ watch(
         </tr>
       </tbody>
     </table>
+    <CompleteDialog
+      v-if="completing !== null"
+      :id="completing"
+      :return-focus="`button[aria-label='Complete ${completing}']`"
+      @close="completing = null"
+      @confirm="confirmComplete"
+    />
   </div>
 </template>
 

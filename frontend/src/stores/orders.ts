@@ -229,6 +229,7 @@ export const useOrdersStore = defineStore("orders", () => {
   /**
    * Sends one status change. `previous` is the status to go back to if it fails. Undo and retry call
    * this directly, so they work even when the row has since left the loaded lists.
+   * Completed is final: a Complete is never offered an Undo, since the only way back would leave Completed.
    */
   async function applyChange(id: string, to: Status, previous: Status, isUndo: boolean): Promise<void> {
     if (pending.has(id)) return;
@@ -257,7 +258,7 @@ export const useOrdersStore = defineStore("orders", () => {
     setNotice({
       kind: "ok",
       text: isUndo ? `${id} is back to ${to}.` : `${id} is now ${to}.`,
-      undo: isUndo ? undefined : () => applyChange(id, previous, to, true),
+      undo: isUndo || to === "Completed" ? undefined : () => applyChange(id, previous, to, true),
     });
     await refresh();
   }

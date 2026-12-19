@@ -115,6 +115,17 @@ describe("NoticeBar", () => {
     await vi.waitFor(() => expect(client.patch).toHaveBeenLastCalledWith("/api/orders/ORD-1002", { status: "Pending" }));
   });
 
+  it("a Completed notice has Dismiss and no Undo", async () => {
+    const client = fakeClient([order("ORD-1001", "In Progress")]);
+    setOrdersApi(asApi(client));
+    await store.fetch();
+    const w = mount(NoticeBar);
+    await store.changeStatus("ORD-1001", "Completed");
+    await nextTick();
+    expect(w.get('[role="status"]').text()).toBe("ORD-1001 is now Completed.");
+    expect(w.findAll("button").map((b) => b.text())).toEqual(["Dismiss"]);
+  });
+
   it("a failed status change stays until dismissed, and Try again repeats it", async () => {
     vi.useFakeTimers();
     const client = fakeClient([order("ORD-1002", "Pending")]);

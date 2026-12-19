@@ -143,7 +143,7 @@ describe("PATCH /api/orders/:id", () => {
     ]);
   });
 
-  it("completes an order (no score) and reopens it", async () => {
+  it("completes an order and drops its score", async () => {
     const done = await patch("ORD-1001", { status: "Completed" });
     expect(done.status).toBe(200);
     expect(done.body.data).toMatchObject({
@@ -156,13 +156,28 @@ describe("PATCH /api/orders/:id", () => {
     });
   });
 
-    it("returns 409 for Completed to Pending and leaves the order and its history unchanged", async () => {
-    const before = await dbEvents(1005);
-    const res = await patch("ORD-1005", { status: "Pending" });
-    expect(res.status).toBe(409);
-    expect(res.body.code).toBe(409);
-    expect(res.body.info).toBe("Cannot change status from Completed to Pending.");
-    expect(await dbEvents(1005)).toEqual(before);
+  it.each(["In Progress", "Pending", "Completed"])(
+    "returns 409 for Completed to %s and leaves the order and its history unchanged",
+    async (to) => {
+      const before = await dbEvents(1005);
+      const res = await patch("ORD-1005", { status: to });
+      expect(res.status).toBe(409);
+      expect(res.body.code).toBe(409);
+      expect(res.body.info).toBe(`Cannot change status from Completed to ${to}.`);
+      expect(res.body.data).toBeNull();
+      expect((await db.pool.query("SELECT status FROM orders WHERE id = 1005")).rows[0].status).toBe("Completed");
+      expect(await dbEvents(1005)).toEqual(before);
+    },
+  );
+
+  it("keeps a Completed order Completed after it was completed through the API", async () => {
+    expect((await patch("ORD-1001", { status: "Completed" })).status).toBe(200);
+    const afterComplete = await dbEvents(1001);
+    const back = await patch("ORD-1001", { status: "In Progress" });
+    expect(back.status).toBe(409);
+    expect(back.body.info).toBe("Cannot change status from Completed to In Progress.");
+    expect(await dbEvents(1001)).toEqual(afterComplete);
+    expect(afterComplete.at(-1)).toEqual({ type: "STATUS_CHANGED", from: "In Progress", to: "Completed", actor: EMAIL });
   });
 
   it("returns 409 for Pending to Completed and leaves the order and history unchanged", async () => {
@@ -217,13 +232,15 @@ describe("PATCH /api/orders/:id", () => {
 
   it("records each change in order, newest first in the history", async () => {
     await patch("ORD-1002", { status: "In Progress" });
-    await patch("ORD-1002", { status: "Completed" });
+    await patch("ORD-1002", { status: "Pending" });
     await patch("ORD-1002", { status: "In Progress" });
+    await patch("ORD-1002", { status: "Completed" });
     const res = await history("ORD-1002");
-    expect(res.body.data.total).toBe(4);
+    expect(res.body.data.total).toBe(5);
     expect(res.body.data.events.map((e: { to: string }) => e.to)).toEqual([
-      "In Progress",
       "Completed",
+      "In Progress",
+      "Pending",
       "In Progress",
       "Pending",
     ]);

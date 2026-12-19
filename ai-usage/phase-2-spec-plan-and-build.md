@@ -72,3 +72,19 @@ Important review points:
 - Priority score explanation and selected-order detail.
 - Activity history for status changes.
 
+## Change after the build: Reopen removed
+
+After reviewing the status flow, I decided Completed should stay final.
+Reopen was removed because it does not follow the brief status flow. The
+brief only needs Pending, In Progress, and Completed, so Completed stays
+final.
+
+The final rule is: Completed is final. There is no Reopen action and no
+transition out of Completed.
+
+## How the output was used
+
+The spec became the guide for building. The plan became the task sequence.
+Review findings were fixed during the build, small issues left for later
+were recorded as limitations, and the final dashboard stayed focused on
+the brief: list, create, and update production orders.

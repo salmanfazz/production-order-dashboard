@@ -74,13 +74,16 @@ describe("OrdersTable", () => {
     wrapper.unmount();
   });
 
-  it("shows Reopen on a Completed row and a dash for its priority", () => {
+  it("shows no action button on a Completed row, only a dash and Done in its priority cell", () => {
     const wrapper = mountTable();
     const tr = row(wrapper, "ORD-1005");
-    expect(tr.findAll("td")[6]!.findAll("button").map((b) => b.text())).toEqual(["Reopen"]);
+    const action = tr.findAll("td")[6]!;
+    expect(action.findAll("button")).toHaveLength(0);
+    expect(action.text()).toBe("");
     const priority = tr.findAll("td")[5]!.text();
     expect(priority).toContain("—");
     expect(priority).toContain("Done");
+    expect(wrapper.text()).not.toMatch(/reopen/i);
     wrapper.unmount();
   });
 
@@ -89,9 +92,80 @@ describe("OrdersTable", () => {
     await wrapper.get('button[aria-label="Start ORD-1002"]').trigger("click");
     expect(wrapper.emitted("status-change")).toEqual([["ORD-1002", "In Progress"]]);
     expect(wrapper.emitted("select")).toBeUndefined();
-    await wrapper.get('button[aria-label="Complete ORD-1001"]').trigger("click");
-    expect(wrapper.emitted("status-change")?.[1]).toEqual(["ORD-1001", "Completed"]);
+    await wrapper.get('button[aria-label="Set to pending: ORD-1001"]').trigger("click");
+    expect(wrapper.emitted("status-change")?.[1]).toEqual(["ORD-1001", "Pending"]);
     wrapper.unmount();
+  });
+
+  describe("Complete confirmation", () => {
+    function dialog(wrapper: ReturnType<typeof mountTable>) {
+      return wrapper.find('[role="dialog"]');
+    }
+
+    async function openConfirm(wrapper: ReturnType<typeof mountTable>, id = "ORD-1001") {
+      const button = wrapper.get(`button[aria-label="Complete ${id}"]`);
+      (button.element as HTMLElement).focus();
+      await button.trigger("click");
+      await flushPromises();
+      return button;
+    }
+
+    it("opens a dialog instead of emitting a status change, and moves focus into it", async () => {
+      const wrapper = mountTable();
+      await openConfirm(wrapper);
+      expect(wrapper.emitted("status-change")).toBeUndefined();
+      expect(dialog(wrapper).exists()).toBe(true);
+      expect(dialog(wrapper).get("h2").text()).toBe("Complete ORD-1001?");
+      expect(dialog(wrapper).text()).toContain("Once an order is completed it cannot be changed back.");
+      expect(dialog(wrapper).findAll("button").map((b) => b.text())).toEqual(["Cancel", "Complete order"]);
+      expect(dialog(wrapper).attributes("aria-labelledby")).toBe(dialog(wrapper).get("h2").attributes("id"));
+      expect(dialog(wrapper).element.contains(document.activeElement)).toBe(true);
+      wrapper.unmount();
+    });
+
+    it("Cancel closes it, changes nothing and returns focus to the Complete button", async () => {
+      const wrapper = mountTable();
+      const button = await openConfirm(wrapper);
+      await dialog(wrapper).findAll("button").find((b) => b.text() === "Cancel")!.trigger("click");
+      await flushPromises();
+      expect(dialog(wrapper).exists()).toBe(false);
+      expect(wrapper.emitted("status-change")).toBeUndefined();
+      expect(document.activeElement).toBe(button.element);
+      wrapper.unmount();
+    });
+
+    it("Escape closes it, changes nothing and returns focus to the Complete button", async () => {
+      const wrapper = mountTable();
+      const button = await openConfirm(wrapper);
+      await dialog(wrapper).trigger("keydown", { key: "Escape" });
+      await flushPromises();
+      expect(dialog(wrapper).exists()).toBe(false);
+      expect(wrapper.emitted("status-change")).toBeUndefined();
+      expect(document.activeElement).toBe(button.element);
+      wrapper.unmount();
+    });
+
+    it("returns focus to the Complete button even when the click did not focus it", async () => {
+      const wrapper = mountTable();
+      (document.activeElement as HTMLElement).blur();
+      const button = wrapper.get('button[aria-label="Complete ORD-1001"]');
+      await button.trigger("click");
+      await flushPromises();
+      await dialog(wrapper).findAll("button").find((b) => b.text() === "Cancel")!.trigger("click");
+      await flushPromises();
+      expect(document.activeElement).toBe(button.element);
+      wrapper.unmount();
+    });
+
+    it("Complete order emits one status change to Completed and closes the dialog", async () => {
+      const wrapper = mountTable();
+      await openConfirm(wrapper);
+      await dialog(wrapper).findAll("button").find((b) => b.text() === "Complete order")!.trigger("click");
+      await flushPromises();
+      expect(wrapper.emitted("status-change")).toEqual([["ORD-1001", "Completed"]]);
+      expect(dialog(wrapper).exists()).toBe(false);
+      wrapper.unmount();
+    });
   });
 
   it("emits select once when a row or its ID button is clicked", async () => {
@@ -168,6 +242,9 @@ describe("keyboard focus after a status action", () => {
     (wrapper.get('button[aria-label="Complete ORD-1001"]').element as HTMLElement).focus();
     await wrapper.get('button[aria-label="Complete ORD-1001"]').trigger("click");
     await flushPromises();
+    await wrapper.findAll('[role="dialog"] button').find((b) => b.text() === "Complete order")!.trigger("click");
+    await flushPromises();
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false);
     expect(document.activeElement?.id).toBe("pick-ORD-1001");
     wrapper.unmount();
   });
@@ -214,6 +291,46 @@ describe("DashboardView table wiring", () => {
     wrapper.unmount();
   });
 
+  const stateNotice = (wrapper: Awaited<ReturnType<typeof mountView>>["wrapper"]) => wrapper.get(".notice-wrap .bar").text();
+
+  it("does not call the API when Complete is clicked, only when it is confirmed", async () => {
+    const { wrapper, client } = await mountView();
+    await wrapper.get('button[aria-label="Complete ORD-1001"]').trigger("click");
+    await flushPromises();
+    expect(wrapper.get('[role="dialog"]').text()).toContain("Complete ORD-1001?");
+    expect(client.patch).not.toHaveBeenCalled();
+    await wrapper.findAll('[role="dialog"] button').find((b) => b.text() === "Cancel")!.trigger("click");
+    await flushPromises();
+    expect(client.patch).not.toHaveBeenCalled();
+    expect(wrapper.find(".notice-wrap .bar").exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  it("confirming Complete calls the API once and the notice has Dismiss but no Undo", async () => {
+    const { wrapper, client } = await mountView(statefulClient(ITEMS.map((o) => ({ ...o }))));
+    await wrapper.get('button[aria-label="Complete ORD-1001"]').trigger("click");
+    await flushPromises();
+    await wrapper.findAll('[role="dialog"] button').find((b) => b.text() === "Complete order")!.trigger("click");
+    await flushPromises();
+    expect(client.patch).toHaveBeenCalledTimes(1);
+    expect(client.patch).toHaveBeenCalledWith("/api/orders/ORD-1001", { status: "Completed" });
+    expect(stateNotice(wrapper)).toContain("ORD-1001 is now Completed.");
+    expect(wrapper.findAll(".notice-wrap .bar button").map((b) => b.text())).toEqual(["Dismiss"]);
+    wrapper.unmount();
+  });
+
+  it.each([
+    ["Start ORD-1002", "ORD-1002 is now In Progress."],
+    ["Set to pending: ORD-1001", "ORD-1001 is now Pending."],
+  ])("%s still shows an Undo in its notice", async (label, text) => {
+    const { wrapper } = await mountView(statefulClient(ITEMS.map((o) => ({ ...o }))));
+    await wrapper.get(`button[aria-label="${label}"]`).trigger("click");
+    await flushPromises();
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false);
+    expect(stateNotice(wrapper)).toContain(text);
+    expect(wrapper.findAll(".notice-wrap .bar button").map((b) => b.text())).toEqual(["Undo", "Dismiss"]);
+    wrapper.unmount();
+  });
 
   it("selects an order through the store when its row is clicked", async () => {
     const { wrapper, client } = await mountView();
