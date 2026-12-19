@@ -40,13 +40,21 @@ describe("createOrderSchema", () => {
     expect(firstIssueMessage(e)).toBe("Use 80 characters or fewer.");
   });
 
-  it("rejects quantities that are not whole numbers from 1 to 1,000,000", () => {
-    for (const quantity of [0, -1, 5.5, "5", 1_000_001, null, undefined, Number.NaN]) {
+  it("rejects quantities that are not whole numbers of at least 1", () => {
+    for (const quantity of [0, -1, 5.5, "5", null, undefined, Number.NaN]) {
       const e = failure(create, { ...valid, quantity });
       expect(issueMessages(e)).toEqual({ quantity: "Enter a whole number greater than zero." });
     }
     expect(create.safeParse({ ...valid, quantity: 1 }).success).toBe(true);
     expect(create.safeParse({ ...valid, quantity: 1_000_000 }).success).toBe(true);
+  });
+
+  it("says the maximum is 1,000,000 for a quantity above it, however large", () => {
+    for (const quantity of [1_000_001, 2_000_000, 1e15, 1e30, Number.MAX_VALUE]) {
+      const e = failure(create, { ...valid, quantity });
+      expect(firstIssueMessage(e)).toBe("The maximum quantity is 1,000,000.");
+      expect(issueMessages(e)).toEqual({ quantity: "The maximum quantity is 1,000,000." });
+    }
   });
 
   it("rejects dates that are missing, malformed or not real, with one message", () => {

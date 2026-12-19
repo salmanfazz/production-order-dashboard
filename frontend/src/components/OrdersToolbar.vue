@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { formatDate } from "../lib/dates";
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
+import { PICKER_MAX_YEAR, PICKER_MIN_YEAR, formatDate, isPlausibleDate } from "../lib/dates";
 import type { StatusFilter } from "../stores/orders";
 import { useOrdersStore } from "../stores/orders";
 
@@ -39,38 +39,95 @@ watch(
   },
 );
 
-// The two date pickers. A change waits 300 ms (typing a year passes through several dates), then asks the store once.
+// The two date pickers. A date is applied only when it is complete and has a year a person would pick, 300 ms
+// after the last change (typing a year passes through 0002, 0020 and 0202 on the way to 2026). A half-typed
+// date is not an empty one, so the last valid range stays applied until the field is finished or cleared.
 const dueFrom = ref(orders.query.dueFrom);
 const dueTo = ref(orders.query.dueTo);
 let rangeTimer: ReturnType<typeof setTimeout> | undefined;
 
-watch([dueFrom, dueTo], () => {
+type Which = "from" | "to";
+const INCOMPLETE_NOTE = "Finish the date (day, month and year) or clear it. The list still shows the last valid range.";
+const YEAR_NOTE = `Check the year: use ${PICKER_MIN_YEAR} to ${PICKER_MAX_YEAR}. The list still shows the last valid range.`;
+// What is wrong with each picker right now, and the note shown once the person leaves the field.
+const trouble = reactive<Record<Which, "" | "incomplete" | "year">>({ from: "", to: "" });
+const notes = reactive<Record<Which, string>>({ from: "", to: "" });
+const dateNote = computed(() => notes.from || notes.to);
+
+// The inputs get their starting value once, when they appear. They are not bound to a value: Vue would write the
+// bound value back on every re-render, which would wipe a date that is half typed.
+const pickers: Record<Which, HTMLInputElement | null> = { from: null, to: null };
+const seeded = new WeakSet<HTMLInputElement>();
+
+function bindPicker(which: Which, el: unknown): void {
+  if (!(el instanceof HTMLInputElement)) {
+    pickers[which] = null;
+    return;
+  }
+  pickers[which] = el;
+  if (seeded.has(el)) return;
+  seeded.add(el);
+  el.value = which === "from" ? dueFrom.value : dueTo.value;
+}
+const bindFrom = (el: unknown) => bindPicker("from", el);
+const bindTo = (el: unknown) => bindPicker("to", el);
+
+function commitRange(): void {
   clearTimeout(rangeTimer);
   rangeTimer = setTimeout(() => {
     rangeTimer = undefined;
     void orders.setDueRange(dueFrom.value, dueTo.value);
   }, RANGE_DELAY_MS);
-});
+}
 
-// The store can reset the range itself (Clear filters, or after an order is created).
+function onDateInput(which: Which, event: Event): void {
+  const el = event.target as HTMLInputElement;
+  trouble[which] = "";
+  notes[which] = "";
+  if (el.validity.badInput) {
+    trouble[which] = "incomplete"; // half typed: wait, and do not read the empty value as "cleared"
+    return;
+  }
+  if (el.value !== "" && !isPlausibleDate(el.value)) {
+    trouble[which] = "year";
+    return;
+  }
+  (which === "from" ? dueFrom : dueTo).value = el.value;
+  commitRange();
+}
+
+function onDateBlur(which: Which): void {
+  if (trouble[which] === "incomplete") notes[which] = INCOMPLETE_NOTE;
+  else if (trouble[which] === "year") notes[which] = YEAR_NOTE;
+}
+
+/** Puts both pickers, and everything typed into them, back to the given dates. */
+function setPickers(from: string, to: string): void {
+  clearTimeout(rangeTimer);
+  rangeTimer = undefined;
+  dueFrom.value = from;
+  dueTo.value = to;
+  trouble.from = trouble.to = "";
+  notes.from = notes.to = "";
+  if (pickers.from) pickers.from.value = from;
+  if (pickers.to) pickers.to.value = to;
+}
+
+// The store can reset the range itself (Clear filters).
 watch(
   () => [orders.query.dueFrom, orders.query.dueTo] as const,
   ([from, to]) => {
     if (from === dueFrom.value && to === dueTo.value) return;
-    clearTimeout(rangeTimer);
-    rangeTimer = undefined;
-    dueFrom.value = from;
-    dueTo.value = to;
+    setPickers(from, to);
   },
 );
 
 const rangeSet = computed(() => dueFrom.value !== "" || dueTo.value !== "");
+// Clear range is also offered for a half-typed date that is not part of the range yet.
+const canClear = computed(() => rangeSet.value || trouble.from !== "" || trouble.to !== "");
 
 function clearRange(): void {
-  clearTimeout(rangeTimer);
-  rangeTimer = undefined;
-  dueFrom.value = "";
-  dueTo.value = "";
+  setPickers("", "");
   void orders.clearDueRange();
 }
 
@@ -87,11 +144,8 @@ const viewChanged = computed(
 function resetView(): void {
   clearTimeout(timer);
   timer = undefined;
-  clearTimeout(rangeTimer);
-  rangeTimer = undefined;
+  setPickers("", "");
   search.value = "";
-  dueFrom.value = "";
-  dueTo.value = "";
   rangeOpen.value = false;
   void orders.resetView();
 }
@@ -163,7 +217,7 @@ onBeforeUnmount(() => {
           aria-controls="f-range-panel"
           aria-labelledby="f-range-label f-range-value"
           :aria-invalid="orders.rangeError !== null"
-          :aria-describedby="orders.rangeError ? 'f-range-error' : undefined"
+          :aria-describedby="orders.rangeError ? 'f-range-error' : dateNote ? 'f-range-note' : undefined"
           @click="toggleRange"
         >
           <span id="f-range-value">{{ rangeLabel }}</span>
@@ -172,15 +226,31 @@ onBeforeUnmount(() => {
         <div v-if="rangeOpen" id="f-range-panel" class="range-panel" role="group" aria-label="Filter by due date">
           <div class="field">
             <label for="f-due-from">From</label>
-            <input id="f-due-from" v-model="dueFrom" type="date" :aria-invalid="orders.rangeError !== null" />
+            <input
+              id="f-due-from"
+              :ref="bindFrom"
+              type="date"
+              :aria-invalid="orders.rangeError !== null || notes.from !== ''"
+              @input="onDateInput('from', $event)"
+              @change="onDateInput('from', $event)"
+              @blur="onDateBlur('from')"
+            />
           </div>
           <div class="field">
             <label for="f-due-to">To</label>
-            <input id="f-due-to" v-model="dueTo" type="date" :aria-invalid="orders.rangeError !== null" />
+            <input
+              id="f-due-to"
+              :ref="bindTo"
+              type="date"
+              :aria-invalid="orders.rangeError !== null || notes.to !== ''"
+              @input="onDateInput('to', $event)"
+              @change="onDateInput('to', $event)"
+              @blur="onDateBlur('to')"
+            />
           </div>
           <p class="range-help">Fill in one date or both.</p>
           <div class="range-actions">
-            <button type="button" class="chip" :disabled="!rangeSet" @click="clearRange">Clear range</button>
+            <button type="button" class="chip" :disabled="!canClear" @click="clearRange">Clear range</button>
             <button type="button" class="chip on" @click="closeRange(true)">Done</button>
           </div>
         </div>
@@ -199,6 +269,7 @@ onBeforeUnmount(() => {
       </div>
     </div>
     <p v-if="orders.rangeError" id="f-range-error" class="range-error" role="alert">{{ orders.rangeError }}</p>
+    <p v-if="dateNote" id="f-range-note" class="range-error" role="alert">{{ dateNote }}</p>
   </div>
 </template>
 
@@ -349,6 +420,15 @@ onBeforeUnmount(() => {
 .search label {
   font-size: 12px;
   color: var(--color-muted);
+}
+
+/* On a phone the search takes the full width of its own row, instead of a narrow box pushed to the right. */
+@media (max-width: 760px) {
+  .search {
+    margin-left: 0;
+    flex: 1 1 100%;
+    min-width: 0;
+  }
 }
 
 .search input {

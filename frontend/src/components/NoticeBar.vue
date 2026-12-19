@@ -104,6 +104,13 @@ const errorText = computed(() => (notice.value?.kind === "error" ? notice.value.
   }
 }
 
+@media (max-width: 760px) {
+  /* Sit above the floating New order button. */
+  .notice-wrap {
+    bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
 @media (max-width: 520px) {
   .bar {
     flex-wrap: wrap;

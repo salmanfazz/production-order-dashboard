@@ -309,3 +309,115 @@ describe("OrdersToolbar reset filters", () => {
     wrapper.unmount();
   });
 });
+
+/** What a browser reports while a date is only half typed: no value, and `badInput`. */
+function typePartial(input: HTMLInputElement) {
+  Object.defineProperty(input, "validity", { value: { badInput: true }, configurable: true });
+  input.value = "";
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+function endPartial(input: HTMLInputElement) {
+  Object.defineProperty(input, "validity", { value: { badInput: false }, configurable: true });
+}
+
+const INCOMPLETE = "Finish the date (day, month and year) or clear it. The list still shows the last valid range.";
+const BAD_YEAR = "Check the year: use 1900 to 2200. The list still shows the last valid range.";
+
+describe("OrdersToolbar due-date typing", () => {
+  async function withRange() {
+    const ctx = await mountToolbar();
+    await openRange(ctx.wrapper);
+    await ctx.wrapper.get("#f-due-from").setValue("2026-12-10");
+    await ctx.wrapper.get("#f-due-to").setValue("2026-12-20");
+    await vi.advanceTimersByTimeAsync(300);
+    await flushPromises();
+    client.get.mockClear();
+    return ctx;
+  }
+
+  it("never applies the in-between years that show up while a year is typed", async () => {
+    const { wrapper, store } = await withRange();
+    for (const typed of ["0002-12-12", "0020-12-12", "0202-12-12"]) {
+      await wrapper.get("#f-due-from").setValue(typed);
+      await vi.advanceTimersByTimeAsync(1000);
+    }
+    expect(client.get).not.toHaveBeenCalled();
+    expect(store.appliedRange).toEqual({ from: "2026-12-10", to: "2026-12-20" });
+    await wrapper.get("#f-due-from").setValue("2026-12-12");
+    await vi.advanceTimersByTimeAsync(300);
+    expect(client.get).toHaveBeenCalledTimes(1);
+    expect(client.get).toHaveBeenCalledWith("/api/orders", expect.objectContaining({ dueFrom: "2026-12-12", dueTo: "2026-12-20" }));
+    wrapper.unmount();
+  });
+
+  it("says what is wrong with the year when the field is left, and keeps the last valid range", async () => {
+    const { wrapper, store } = await withRange();
+    await wrapper.get("#f-due-from").setValue("0202-12-12");
+    await wrapper.get("#f-due-from").trigger("blur");
+    expect(wrapper.get("#f-range-note").text()).toBe(BAD_YEAR);
+    expect(wrapper.get("#f-range-note").attributes("role")).toBe("alert");
+    expect(wrapper.get("#f-due-from").attributes("aria-invalid")).toBe("true");
+    expect(store.appliedRange).toEqual({ from: "2026-12-10", to: "2026-12-20" });
+    await wrapper.get("#f-due-from").setValue("2026-12-12");
+    expect(wrapper.find("#f-range-note").exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  it("does not treat a half-typed date as cleared", async () => {
+    const { wrapper, store } = await withRange();
+    typePartial(wrapper.get("#f-due-from").element as HTMLInputElement);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(client.get).not.toHaveBeenCalled();
+    expect(store.appliedRange).toEqual({ from: "2026-12-10", to: "2026-12-20" });
+    expect(store.query).toMatchObject({ dueFrom: "2026-12-10", dueTo: "2026-12-20" });
+    expect(wrapper.find("#f-range-note").exists()).toBe(false); // still typing: no nagging yet
+    wrapper.unmount();
+  });
+
+  it("asks to finish or clear a half-typed date when the field is left, then recovers", async () => {
+    const { wrapper } = await withRange();
+    const from = wrapper.get("#f-due-from");
+    typePartial(from.element as HTMLInputElement);
+    await from.trigger("blur");
+    expect(wrapper.get("#f-range-note").text()).toBe(INCOMPLETE);
+    endPartial(from.element as HTMLInputElement);
+    await from.setValue("2026-12-11");
+    expect(wrapper.find("#f-range-note").exists()).toBe(false);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(client.get).toHaveBeenCalledWith("/api/orders", expect.objectContaining({ dueFrom: "2026-12-11" }));
+    wrapper.unmount();
+  });
+
+  it("still clears that end of the range when the field is emptied on purpose", async () => {
+    const { wrapper, store } = await withRange();
+    await wrapper.get("#f-due-from").setValue("");
+    await vi.advanceTimersByTimeAsync(300);
+    expect(store.appliedRange).toEqual({ from: "", to: "2026-12-20" });
+    expect(client.get).toHaveBeenCalledTimes(1);
+    wrapper.unmount();
+  });
+
+  it("Clear range also empties a half-typed field and removes the note", async () => {
+    const { wrapper } = await withRange();
+    const from = wrapper.get("#f-due-from");
+    typePartial(from.element as HTMLInputElement);
+    await from.trigger("blur");
+    expect(wrapper.find("#f-range-note").exists()).toBe(true);
+    endPartial(from.element as HTMLInputElement);
+    await button(wrapper, "Clear range").trigger("click");
+    await flushPromises();
+    expect(wrapper.find("#f-range-note").exists()).toBe(false);
+    expect((wrapper.get("#f-due-from").element as HTMLInputElement).value).toBe("");
+    wrapper.unmount();
+  });
+
+  it("keeps the committed dates when the panel is closed and opened again", async () => {
+    const { wrapper } = await withRange();
+    await button(wrapper, "Done").trigger("click");
+    await openRange(wrapper);
+    expect((wrapper.get("#f-due-from").element as HTMLInputElement).value).toBe("2026-12-10");
+    expect((wrapper.get("#f-due-to").element as HTMLInputElement).value).toBe("2026-12-20");
+    wrapper.unmount();
+  });
+});

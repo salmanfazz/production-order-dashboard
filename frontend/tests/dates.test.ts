@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { daysBetween, dueWord, formatDate, formatDateTime, formatDue, isRealDate, utcToday } from "../src/lib/dates";
+import { daysBetween, dueWord, formatDate, formatDateTime, formatDue, isPlausibleDate, isRealDate, utcToday } from "../src/lib/dates";
 
 describe("formatDate", () => {
   it("writes the short weekday, day and month", () => {
@@ -64,5 +64,27 @@ describe("date helpers", () => {
   it("formats a history time in local time", () => {
     expect(formatDateTime("2026-12-14T07:55:00")).toBe("Mon 14 Dec, 07:55");
     expect(formatDateTime("not a date")).toBe("not a date");
+  });
+});
+
+describe("isPlausibleDate", () => {
+  it("accepts a real date with a year from 1900 to 2200", () => {
+    expect(isPlausibleDate("2026-12-19")).toBe(true);
+    expect(isPlausibleDate("1900-01-01")).toBe(true);
+    expect(isPlausibleDate("2200-12-31")).toBe(true);
+  });
+
+  it("rejects the in-between years that appear while a year is being typed", () => {
+    for (const typed of ["0002-12-19", "0020-12-19", "0202-12-19", "1899-12-19", "2201-01-01"]) {
+      expect(isPlausibleDate(typed)).toBe(false);
+    }
+    expect(isRealDate("0202-12-19")).toBe(true); // a "real" date, yet not one to filter by
+    expect(isRealDate("0002-12-19")).toBe(false); // Date.UTC reads year 2 as 1902, which is why a half-typed year used to clear the range
+  });
+
+  it("rejects anything that is not a real calendar date", () => {
+    expect(isPlausibleDate("")).toBe(false);
+    expect(isPlausibleDate("2026-02-30")).toBe(false);
+    expect(isPlausibleDate("2026-12")).toBe(false);
   });
 });

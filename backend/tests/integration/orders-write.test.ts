@@ -110,10 +110,17 @@ describe("POST /api/orders", () => {
     expect((await db.pool.query("SELECT count(*)::int AS n FROM orders")).rows[0].n).toBe(6);
   });
 
-  it.each([0, -3, 1.5, 1_000_001, "5", null])("rejects quantity %j with a 400", async (quantity) => {
+  it.each([0, -3, 1.5, "5", null])("rejects quantity %j with a 400", async (quantity) => {
     const res = await create({ ...NEW_ORDER, quantity });
     expect(res.status).toBe(400);
     expect(res.body.info).toBe("Enter a whole number greater than zero.");
+  });
+
+  it.each([1_000_001, 1e30])("rejects quantity %j with a 400 that names the 1,000,000 maximum", async (quantity) => {
+    const res = await create({ ...NEW_ORDER, quantity });
+    expect(res.status).toBe(400);
+    expect(res.body.info).toBe("The maximum quantity is 1,000,000.");
+    expect((await db.pool.query("SELECT count(*)::int AS n FROM orders")).rows[0].n).toBe(6);
   });
 
   it("rejects an empty product, a missing body and malformed JSON with a 400", async () => {

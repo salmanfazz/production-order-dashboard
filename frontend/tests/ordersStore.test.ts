@@ -680,15 +680,149 @@ describe("changeStatus", () => {
   });
 });
 
+describe("changeStatus keeps the counts and the open history current", () => {
+  const events: OrderEvent[] = [
+    { id: 1, orderId: "ORD-1002", type: "CREATED", from: null, to: "Pending", actor: "m@x.co", at: "2026-12-10T08:40:00Z" },
+  ];
+  const afterEvents: OrderEvent[] = [
+    { id: 2, orderId: "ORD-1002", type: "STATUS_CHANGED", from: "Pending", to: "In Progress", actor: "m@x.co", at: "2026-12-19T09:00:00Z" },
+    ...events,
+  ];
+
+  /** Lists as usual; the history call answers from `history`, which a test can swap. */
+  async function loaded(history: { current: OrderEvent[] }) {
+    client.get.mockImplementation(async (path: string, params?: QueryParams) => {
+      if (path === "/api/orders") return params?.pageSize === 3 ? list([order("ORD-1002")]) : list([order("ORD-1002"), order("ORD-1003")]);
+      if (path.endsWith("/history")) return { events: history.current, total: history.current.length };
+      throw new Error(`unexpected GET ${path}`);
+    });
+    const s = useOrdersStore();
+    await s.fetch();
+    await s.fetchTop();
+    return s;
+  }
+
+  it("moves the counts the moment a change starts, and shows the server's counts after the refresh", async () => {
+    const s = await loaded({ current: [] });
+    const patch = deferred<OrderDto>();
+    client.patch.mockReturnValue(patch.promise);
+
+    const run = s.changeStatus("ORD-1002", "In Progress");
+    expect(s.counts).toEqual({ all: 3, Pending: 1, "In Progress": 2, Completed: 0 });
+
+    patch.resolve(order("ORD-1002", "In Progress"));
+    await run;
+    expect(s.counts).toEqual(COUNTS); // the refreshed list carries the real counts
+  });
+
+  it("puts the counts back when the change fails", async () => {
+    const s = await loaded({ current: [] });
+    client.patch.mockRejectedValue(new ApiError(500, "Something went wrong on the server."));
+    await s.changeStatus("ORD-1002", "In Progress");
+    expect(s.counts).toEqual(COUNTS);
+  });
+
+  it("never lets a count go below zero", async () => {
+    const s = await loaded({ current: [] });
+    s.counts = { all: 1, Pending: 0, "In Progress": 0, Completed: 0 };
+    client.patch.mockReturnValue(deferred<OrderDto>().promise);
+    void s.changeStatus("ORD-1002", "In Progress");
+    expect(s.counts.Pending).toBe(0);
+  });
+
+  it("reloads the open order's history after its status changes", async () => {
+    const history = { current: events };
+    const s = await loaded(history);
+    await s.select("ORD-1002");
+    expect(s.history).toEqual(events);
+    client.patch.mockResolvedValue(order("ORD-1002", "In Progress"));
+    history.current = afterEvents;
+
+    await s.changeStatus("ORD-1002", "In Progress");
+
+    expect(s.history).toEqual(afterEvents);
+    expect(client.get.mock.calls.filter((c) => c[0] === "/api/orders/ORD-1002/history")).toHaveLength(2);
+  });
+
+  it("keeps the old history on screen while the new one loads, with no empty or loading flash", async () => {
+    const history = { current: events };
+    const s = await loaded(history);
+    await s.select("ORD-1002");
+    const slow = deferred<{ events: OrderEvent[]; total: number }>();
+    client.get.mockImplementation(async (path: string, params?: QueryParams) => {
+      if (path.endsWith("/history")) return slow.promise;
+      return params?.pageSize === 3 ? list([order("ORD-1002")]) : list([order("ORD-1002")]);
+    });
+    client.patch.mockResolvedValue(order("ORD-1002", "In Progress"));
+
+    const run = s.changeStatus("ORD-1002", "In Progress");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(s.history).toEqual(events);
+    expect(s.historyLoading).toBe(false);
+
+    slow.resolve({ events: afterEvents, total: 2 });
+    await run;
+    expect(s.history).toEqual(afterEvents);
+  });
+
+  it("does not reload the history of an order that is not open", async () => {
+    const s = await loaded({ current: events });
+    await s.select("ORD-1003");
+    client.get.mockClear();
+    client.patch.mockResolvedValue(order("ORD-1002", "In Progress"));
+    await s.changeStatus("ORD-1002", "In Progress");
+    expect(client.get.mock.calls.some((c) => String(c[0]).includes("ORD-1002/history"))).toBe(false);
+  });
+
+  it("drops a history reload that answers after the panel moved to another order", async () => {
+    const s = await loaded({ current: events });
+    await s.select("ORD-1002");
+    const slow = deferred<{ events: OrderEvent[]; total: number }>();
+    client.get.mockImplementation(async (path: string, params?: QueryParams) => {
+      if (path === "/api/orders/ORD-1002/history") return slow.promise;
+      if (path === "/api/orders/ORD-1003/history") return { events: [], total: 0 };
+      return params?.pageSize === 3 ? list([order("ORD-1002")]) : list([order("ORD-1002"), order("ORD-1003")]);
+    });
+    client.patch.mockResolvedValue(order("ORD-1002", "In Progress"));
+    const run = s.changeStatus("ORD-1002", "In Progress");
+    await vi.advanceTimersByTimeAsync(0);
+    await s.select("ORD-1003");
+    slow.resolve({ events: afterEvents, total: 2 });
+    await run;
+    expect(s.selectedId).toBe("ORD-1003");
+    expect(s.history).toEqual([]);
+  });
+
+  it("reloads the open history after a 409 as well, since the real state changed", async () => {
+    const history = { current: events };
+    const s = await loaded(history);
+    await s.select("ORD-1002");
+    history.current = afterEvents;
+    client.patch.mockRejectedValue(new ApiError(409, "That status change is not allowed."));
+    await s.changeStatus("ORD-1002", "In Progress");
+    expect(s.history).toEqual(afterEvents);
+  });
+});
+
 describe("createOrder", () => {
   const input = { product: "Gasket", quantity: 40, dueDate: "2026-12-30" };
 
-  it("posts, resets the view to highest order ID first, reveals the new order and refreshes", async () => {
-    answerLists(client, [order("ORD-1007")]);
-    client.post.mockResolvedValue(order("ORD-1007"));
+  /** The list the server would send once the new order exists (or not). */
+  function serverShows(rows: OrderDto[], counts: Counts = { ...COUNTS, all: 4, Pending: 3 }) {
+    client.get.mockImplementation(async (path: string, params?: QueryParams) => {
+      if (path === "/api/orders") return params?.pageSize === 3 ? list(rows.slice(0, 3)) : list(rows, counts, rows.length);
+      throw new Error(`unexpected GET ${path}`);
+    });
+  }
+
+  const created = () => order("ORD-1007", "Pending", { product: "Gasket", dueDate: "2026-12-30" });
+
+  it("posts, keeps the current sort, filters and search, goes to page 1, reveals the new order and refreshes", async () => {
+    serverShows([created(), order("ORD-1002")]);
+    client.post.mockResolvedValue(created());
     const s = useOrdersStore();
-    s.query.filter = "Completed";
-    s.query.q = "x";
+    s.query.filter = "Pending";
+    s.query.q = "gas";
     s.query.sort = "due";
     s.query.reverse = true;
     s.query.page = 4;
@@ -696,13 +830,127 @@ describe("createOrder", () => {
     await s.createOrder(input);
 
     expect(client.post).toHaveBeenCalledWith("/api/orders", input);
-    expect(s.query).toMatchObject({ filter: "All", q: "", sort: "id", reverse: true, page: 1 });
+    expect(s.query).toMatchObject({ filter: "Pending", q: "gas", sort: "due", reverse: true, page: 1 });
     expect(s.revealId).toBe("ORD-1007");
     expect(s.notice).toMatchObject({ kind: "ok", text: "ORD-1007 was created." });
-    expect(client.get).toHaveBeenCalledWith("/api/orders", { page: 1, pageSize: 20, sort: "id", dir: "reverse" });
+    expect(client.get).toHaveBeenCalledWith("/api/orders", {
+      page: 1,
+      pageSize: 20,
+      sort: "due",
+      dir: "reverse",
+      status: "Pending",
+      q: "gas",
+    });
     expect(client.get).toHaveBeenCalledWith("/api/orders", { status: "open", sort: "priority", pageSize: 3 });
     vi.advanceTimersByTime(8000);
     expect(s.notice).toBeNull();
+  });
+
+  it("keeps the default Priority sort and a due-date range that still includes the new order", async () => {
+    serverShows([created()]);
+    client.post.mockResolvedValue(created());
+    const s = useOrdersStore();
+    await s.setDueRange("2026-12-25", "2026-12-31");
+    client.get.mockClear();
+    serverShows([created()]);
+
+    await s.createOrder(input);
+
+    expect(s.query).toMatchObject({ sort: "priority", reverse: false, dueFrom: "2026-12-25", dueTo: "2026-12-31" });
+    expect(s.appliedRange).toEqual({ from: "2026-12-25", to: "2026-12-31" });
+    expect(s.revealId).toBe("ORD-1007");
+  });
+
+  it("says the status filter hides the new order, and reveals nothing", async () => {
+    serverShows([order("ORD-1005", "Completed")]);
+    client.post.mockResolvedValue(created());
+    const s = useOrdersStore();
+    s.query.filter = "Completed";
+
+    await s.createOrder(input);
+
+    expect(s.revealId).toBeNull();
+    expect(s.notice).toMatchObject({
+      kind: "ok",
+      text: 'ORD-1007 was created, but the current filters hide it. Use "Reset filters and sort" to see it.',
+    });
+  });
+
+  it("says the search text hides the new order", async () => {
+    serverShows([order("ORD-1003", "Pending", { product: "Aluminium hinge" })]);
+    client.post.mockResolvedValue(created());
+    const s = useOrdersStore();
+    s.query.q = "hinge";
+
+    await s.createOrder(input);
+
+    expect(s.revealId).toBeNull();
+    expect(s.notice?.text).toContain("the current filters hide it");
+  });
+
+  it("matches the search text against the order ID as well as the product", async () => {
+    serverShows([created()]);
+    client.post.mockResolvedValue(created());
+    const s = useOrdersStore();
+    s.query.q = "ord-1007";
+
+    await s.createOrder(input);
+
+    expect(s.revealId).toBe("ORD-1007");
+    expect(s.notice?.text).toBe("ORD-1007 was created.");
+  });
+
+  it("says the due-date range hides the new order", async () => {
+    serverShows([order("ORD-1002", "Pending", { dueDate: "2026-12-05" })]);
+    client.post.mockResolvedValue(created());
+    const s = useOrdersStore();
+    await s.setDueRange("2026-12-01", "2026-12-10");
+
+    await s.createOrder(input);
+
+    expect(s.revealId).toBeNull();
+    expect(s.notice?.text).toContain("the current filters hide it");
+  });
+
+  it("says when the new order matches the filters but is not on page 1 with the current sort", async () => {
+    serverShows([order("ORD-1002"), order("ORD-1003")]);
+    client.post.mockResolvedValue(created());
+    const s = useOrdersStore();
+
+    await s.createOrder(input);
+
+    expect(s.revealId).toBeNull();
+    expect(s.notice).toMatchObject({
+      kind: "ok",
+      text: "ORD-1007 was created. With the current sort it is on a later page.",
+    });
+  });
+
+  it("does not guess about visibility when the refreshed list fails to load", async () => {
+    client.post.mockResolvedValue(created());
+    client.get.mockRejectedValue(new ApiError(500, "Something went wrong on the server."));
+    const s = useOrdersStore();
+
+    await s.createOrder(input);
+
+    expect(s.notice).toMatchObject({ kind: "ok", text: "ORD-1007 was created." });
+  });
+
+  it("moves the counts at once, before the list comes back", async () => {
+    const list1 = deferred<ListResponse>();
+    client.post.mockResolvedValue(created());
+    client.get.mockImplementation(async (path: string, params?: QueryParams) =>
+      params?.pageSize === 3 ? list([]) : list1.promise,
+    );
+    const s = useOrdersStore();
+    s.counts = { all: 3, Pending: 2, "In Progress": 1, Completed: 0 };
+
+    const run = s.createOrder(input);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(s.counts).toEqual({ all: 4, Pending: 3, "In Progress": 1, Completed: 0 });
+
+    list1.resolve(list([created()], { all: 4, Pending: 3, "In Progress": 1, Completed: 0 }));
+    await run;
   });
 
   it("rethrows the ApiError and sets no notice or query change on failure", async () => {

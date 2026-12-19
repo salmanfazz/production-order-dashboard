@@ -69,6 +69,11 @@ function cleanDate(value: string): string {
   return isRealDate(value) ? value : "";
 }
 
+/** A product name for comparing: no spaces around it, runs of spaces collapsed, capitals ignored. */
+function sameNameKey(name: string): string {
+  return name.trim().replace(/\s+/g, " ").toLowerCase();
+}
+
 /** The reason part of a failed status change, as one sentence with a single full stop. */
 function reasonOf(error: unknown): string {
   const raw = error instanceof ApiError && error.code === 0 ? "The server did not respond." : messageOf(error);
@@ -128,6 +133,26 @@ export const useOrdersStore = defineStore("orders", () => {
     const apply = (rows: OrderDto[]) => rows.map((o) => (o.id === id ? { ...o, status } : o));
     items.value = apply(items.value);
     top.value = apply(top.value);
+  }
+
+  /** Moves one order between two status counts at once, so the filter chips and the header agree with the row. */
+  function shiftCounts(from: Status, to: Status): void {
+    const next = { ...counts.value };
+    next[from] = Math.max(0, next[from] - 1);
+    next[to] += 1;
+    counts.value = next;
+  }
+
+  /** True when the order would be in the list under the current status filter, search text and due-date range. */
+  function matchesView(o: OrderDto): boolean {
+    const { filter, q } = query.value;
+    if (filter !== "All" && o.status !== filter) return false;
+    const text = q.trim().toLowerCase();
+    if (text !== "" && !o.id.toLowerCase().includes(text) && !o.product.toLowerCase().includes(text)) return false;
+    const { from, to } = applied.value;
+    if (from && o.dueDate < from) return false;
+    if (to && o.dueDate > to) return false;
+    return true;
   }
 
   function setNotice(next: Notice | null): void {
@@ -310,12 +335,14 @@ export const useOrdersStore = defineStore("orders", () => {
     const startedIn = generation;
     pending.set(id, to);
     setRowStatus(id, to);
+    shiftCounts(previous, to);
     try {
       await client().patch<OrderDto>(`/api/orders/${encodeURIComponent(id)}`, { status: to });
     } catch (e) {
       if (startedIn !== generation) return;
       pending.delete(id);
       setRowStatus(id, previous);
+      shiftCounts(to, previous);
       setNotice({
         kind: "error",
         // After a 409 the list is refreshed to the real status, so the note about the old one is left out.
@@ -324,7 +351,7 @@ export const useOrdersStore = defineStore("orders", () => {
         }`,
         retry: () => applyChange(id, to, previous, isUndo),
       });
-      if (e instanceof ApiError && e.code === 409) await refresh();
+      if (e instanceof ApiError && e.code === 409) await Promise.all([refresh(), reloadHistory(id)]);
       return;
     }
     if (startedIn !== generation) return;
@@ -334,19 +361,47 @@ export const useOrdersStore = defineStore("orders", () => {
       text: isUndo ? `${id} is back to ${to}.` : `${id} is now ${to}.`,
       undo: isUndo || to === "Completed" ? undefined : () => applyChange(id, previous, to, true),
     });
-    await refresh();
+    await Promise.all([refresh(), reloadHistory(id)]);
   }
 
-  /** Creates an order. A failure is rethrown for the dialog to show; it sets no global notice. */
+  /**
+   * Creates an order. A failure is rethrown for the dialog to show; it sets no global notice.
+   * The view (sort, status filter, search and due-date range) stays as the user left it; only the page goes back to 1.
+   * The new row is highlighted when the refreshed list shows it, and the notice says why when it does not.
+   */
   async function createOrder(input: NewOrderInput): Promise<void> {
     const startedIn = generation;
     const created = await client().post<OrderDto>("/api/orders", input);
     if (startedIn !== generation) return;
-    resetDueRange();
-    query.value = { ...query.value, page: 1, filter: "All", q: "", sort: "id", reverse: true };
+    const next = { ...counts.value, all: counts.value.all + 1 };
+    next[created.status] += 1;
+    counts.value = next;
+    query.value.page = 1;
     revealId.value = created.id;
     setNotice({ kind: "ok", text: `${created.id} was created.` });
     await refresh();
+    if (startedIn !== generation || error.value !== null) return;
+    if (items.value.some((o) => o.id === created.id)) return;
+    revealId.value = null;
+    setNotice({
+      kind: "ok",
+      text: matchesView(created)
+        ? `${created.id} was created. With the current sort it is on a later page.`
+        : `${created.id} was created, but the current filters hide it. Use "Reset filters and sort" to see it.`,
+    });
+  }
+
+  /**
+   * Existing orders whose product name is the same as `name` (capitals and extra spaces ignored), for the New order
+   * warning. It asks the server's search, so it sees every order, not just the loaded page; the server returns up to 100
+   * orders that contain the text, so an exact match is only missed when more than 100 other orders contain it too.
+   */
+  async function findSameProduct(name: string): Promise<OrderDto[]> {
+    // Runs of spaces are collapsed in the search text too, so "Brass  fitting" still finds "Brass fitting".
+    const text = name.trim().replace(/\s+/g, " ");
+    const res = await client().get<ListResponse>("/api/orders", { q: text, pageSize: 100, sort: "product" });
+    const wanted = sameNameKey(text);
+    return res.items.filter((o) => sameNameKey(o.product) === wanted);
   }
 
   async function select(id: string): Promise<void> {
@@ -364,6 +419,24 @@ export const useOrdersStore = defineStore("orders", () => {
       historyError.value = messageOf(e);
     } finally {
       if (seq === historySeq) historyLoading.value = false;
+    }
+  }
+
+  /**
+   * Re-reads the open order's history after its status changed, without clearing the panel first, so it never
+   * flashes empty. A reload for an order that is no longer open, or that a newer load has overtaken, is dropped.
+   */
+  async function reloadHistory(id: string): Promise<void> {
+    if (selectedId.value !== id) return;
+    const seq = ++historySeq;
+    try {
+      const res = await client().get<HistoryResponse>(`/api/orders/${encodeURIComponent(id)}/history`);
+      if (seq !== historySeq) return;
+      history.value = res.events;
+      historyError.value = null;
+    } catch (e) {
+      if (seq !== historySeq) return;
+      historyError.value = messageOf(e);
     }
   }
 
@@ -431,6 +504,7 @@ export const useOrdersStore = defineStore("orders", () => {
     setPage,
     changeStatus,
     createOrder,
+    findSameProduct,
     select,
     closeSelection,
     dismissNotice,

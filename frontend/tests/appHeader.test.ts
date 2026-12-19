@@ -58,6 +58,17 @@ describe("AppHeader", () => {
     wrapper.unmount();
   });
 
+  it("keeps New order a real, named button, so the floating phone version is reachable by keyboard and screen reader", async () => {
+    const { wrapper } = await mountHeader();
+    const button = wrapper.get("#btn-new");
+    expect(button.element.tagName).toBe("BUTTON");
+    expect(button.attributes("type")).toBe("button");
+    expect(button.text()).toBe("New order");
+    expect(button.attributes("tabindex")).toBeUndefined();
+    expect(button.attributes("aria-hidden")).toBeUndefined();
+    wrapper.unmount();
+  });
+
   it("signs out, clears the orders store and goes to /login", async () => {
     const { wrapper, router, orders } = await mountHeader();
     orders.selectedId = "ORD-1001";

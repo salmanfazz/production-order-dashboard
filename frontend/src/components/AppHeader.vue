@@ -111,4 +111,22 @@ h1 {
   background: #fff;
   color: var(--color-ink);
 }
+
+/*
+ * On a phone the main action floats at the bottom right, so it is in reach without scrolling back up.
+ * The page keeps room under its content for it (DashboardView), and dialogs (z-index 50) cover it.
+ */
+@media (max-width: 760px) {
+  .btn-dark {
+    position: fixed;
+    right: 16px;
+    bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+    z-index: 20;
+    min-height: 52px;
+    padding: 0 24px;
+    border-radius: var(--radius-pill);
+    font-size: 15px;
+    box-shadow: var(--shadow-popover);
+  }
+}
 </style>

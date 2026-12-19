@@ -120,6 +120,15 @@ onMounted(() => {
   gap: 20px;
 }
 
+@media (max-width: 760px) {
+  /* Room under the last row and the page buttons for the floating New order button. */
+  .dashboard {
+    padding-left: 12px;
+    padding-right: 12px;
+    padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
 .main {
   min-width: 0;
   display: flex;
@@ -155,12 +164,15 @@ h2 {
   color: var(--color-muted);
 }
 
-/* The table is wider than a phone, so it slides sideways inside its box. Say so on narrow screens only. */
+/*
+ * The table is wider than a tablet, so it slides sideways inside its box (Action stays pinned on the right).
+ * Say so at those widths only. On a phone each order is a card, and on a wide screen nothing slides.
+ */
 .heading .swipe {
   display: none;
 }
 
-@media (max-width: 760px) {
+@media (min-width: 761px) and (max-width: 1200px) {
   .heading .swipe {
     display: block;
   }

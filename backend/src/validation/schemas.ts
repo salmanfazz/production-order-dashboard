@@ -6,6 +6,7 @@ const MSG = {
   product: "Enter a product name.",
   productLength: "Use 80 characters or fewer.",
   quantity: "Enter a whole number greater than zero.",
+  quantityMax: "The maximum quantity is 1,000,000.",
   dueDate: "Pick a due date.",
   dueDatePast: "The due date is in the past. Pick today or later.",
   status: "Pick a valid status.",
@@ -37,11 +38,13 @@ export function createOrderSchema(today: string) {
       .trim()
       .min(1, { error: MSG.product })
       .max(MAX_PRODUCT, { error: MSG.productLength }),
+    // The maximum is checked before "whole number": a huge value is not a safe integer either, and the first
+    // message is the one the person sees, so it should be the one that says what the limit is.
     quantity: z
       .number({ error: MSG.quantity })
-      .int({ error: MSG.quantity })
+      .max(MAX_QUANTITY, { error: MSG.quantityMax })
       .min(1, { error: MSG.quantity })
-      .max(MAX_QUANTITY, { error: MSG.quantity }),
+      .int({ error: MSG.quantity }),
     dueDate: z
       .string({ error: MSG.dueDate })
       .refine(isRealDate, { error: MSG.dueDate, abort: true })

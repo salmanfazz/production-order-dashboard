@@ -149,16 +149,17 @@ watch(
 
 <template>
   <div ref="scroller" class="scroll" tabindex="-1">
-    <table>
+    <!-- The explicit roles keep this a table for assistive technology when the CSS turns each row into a card on a phone. -->
+    <table role="table">
       <caption class="sr-only">
         Production orders with priority score, status and due date
       </caption>
-      <thead>
-        <tr>
-          <th v-for="c in COLUMNS" :key="c.key" scope="col" :class="c.cls" :aria-sort="ariaSort(c.key)">
+      <thead role="rowgroup">
+        <tr role="row">
+          <th v-for="c in COLUMNS" :key="c.key" role="columnheader" scope="col" :class="c.cls" :aria-sort="ariaSort(c.key)">
             <SortHeader :sort-key="c.key" :active="isActive(c.key)" :reverse="reverse ?? false" @sort="emit('sort', $event)" />
           </th>
-          <th scope="col" class="w-priority" :aria-sort="ariaSort('priority')">
+          <th role="columnheader" scope="col" class="w-priority" :aria-sort="ariaSort('priority')">
             <span class="head-info">
               <SortHeader sort-key="priority" :active="isActive('priority')" :reverse="reverse ?? false" @sort="emit('sort', $event)" />
               <button id="btn-score-col" type="button" class="info" aria-label="How the score is built" @click="emit('info')">
@@ -166,19 +167,20 @@ watch(
               </button>
             </span>
           </th>
-          <th scope="col" class="w-action">Action</th>
+          <th role="columnheader" scope="col" class="w-action">Action</th>
         </tr>
       </thead>
-      <tbody>
+      <tbody role="rowgroup">
         <tr
           v-for="o in items"
           :key="o.id"
+          role="row"
           :data-id="o.id"
           class="row"
           :class="{ selected: o.id === selectedId, 'is-new': o.id === revealId }"
           @click="onRowClick($event, o.id)"
         >
-          <td class="nowrap">
+          <td role="cell" class="nowrap cell-id">
             <button
               :id="`pick-${o.id}`"
               type="button"
@@ -190,17 +192,17 @@ watch(
               {{ o.id }}
             </button>
           </td>
-          <td class="nowrap">
+          <td role="cell" class="nowrap cell-product">
             <span>{{ o.product }}</span
             ><span v-if="o.id === revealId" class="new">New</span>
           </td>
-          <td class="num">{{ quantityText(o.quantity) }}</td>
-          <td><StatusPill :status="o.status" /></td>
-          <td class="nowrap" :class="{ late: o.overdue }">
+          <td role="cell" class="num" data-label="Quantity">{{ quantityText(o.quantity) }}</td>
+          <td role="cell" class="cell-status"><StatusPill :status="o.status" /></td>
+          <td role="cell" class="nowrap" :class="{ late: o.overdue }" data-label="Due date">
             <span>{{ formatDue(o.dueDate, o.daysUntilDue, o.overdue) }}</span>
             <OverdueBadge v-if="o.overdue && o.status !== 'Completed'" class="late-badge" />
           </td>
-          <td>
+          <td role="cell" data-label="Priority">
             <div v-if="o.priorityScore !== null && o.priorityLevel !== null" class="priority">
               <span class="score-line">
                 <strong class="score">{{ o.priorityScore }}</strong>
@@ -217,7 +219,7 @@ watch(
               </span>
             </div>
           </td>
-          <td>
+          <td role="cell" class="act-cell">
             <div v-if="actionsFor(o).length > 0" class="actions">
               <button
                 v-for="a in actionsFor(o)"
@@ -458,5 +460,177 @@ td {
 .act.primary {
   background: var(--color-ink);
   color: #fff;
+}
+
+/*
+ * Tablet widths: the table is wider than the screen and slides sideways, so the Action column stays pinned to the
+ * right edge. Its buttons are then always reachable, whatever the scroll position.
+ */
+@media (min-width: 761px) and (max-width: 1200px) {
+  th.w-action,
+  td.act-cell {
+    position: sticky;
+    right: 0;
+    background: #fff;
+    box-shadow: -8px 0 8px -8px rgba(20, 32, 43, 0.25);
+  }
+
+  .row:hover td.act-cell {
+    background: #f3f7fd;
+  }
+
+  .row.is-new td.act-cell {
+    background: #eaf6ee;
+  }
+
+  .row.selected td.act-cell {
+    background: #e1ecfa;
+  }
+}
+
+/*
+ * Phone widths: no sideways sliding. The column headings become a row of sort buttons, and every order is a card
+ * with its priority and actions in view. Nothing is clipped, and each button keeps its full touch size.
+ */
+@media (max-width: 760px) {
+  .scroll {
+    overflow-x: visible;
+  }
+
+  table,
+  thead,
+  tbody {
+    display: block;
+    min-width: 0;
+    width: 100%;
+  }
+
+  thead tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 4px;
+    padding: 0 4px 8px;
+    border-bottom: 1px solid var(--color-border);
+  }
+
+  thead tr::before {
+    content: "Sort by";
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--color-muted);
+    padding-right: 4px;
+  }
+
+  /* The column width classes (.w-product and the rest) are for the wide table; the sort buttons just wrap. */
+  thead th[scope] {
+    display: block;
+    padding: 0;
+    border: 0;
+    width: auto;
+    min-width: 0;
+    text-align: left;
+  }
+
+  /* Action has nothing to sort by; keep its heading for screen readers only. */
+  thead th.w-action[scope] {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+
+  tbody {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 10px 4px 0;
+  }
+
+  tr.row {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    gap: 6px 12px;
+    padding: 12px;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    background: #fff;
+  }
+
+  tr.row.selected {
+    border-color: var(--color-accent);
+  }
+
+  td {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    grid-column: 1 / -1;
+  }
+
+  td[data-label]::before {
+    content: attr(data-label);
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--color-muted);
+  }
+
+  td.nowrap {
+    white-space: normal;
+  }
+
+  td.cell-id {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  td.cell-status {
+    grid-column: 2;
+    grid-row: 1;
+    justify-content: flex-end;
+  }
+
+  td.cell-product {
+    justify-content: flex-start;
+    flex-wrap: wrap;
+    font-weight: 500;
+    overflow-wrap: anywhere;
+  }
+
+  .pick {
+    padding-left: 0;
+  }
+
+  .priority {
+    flex-direction: row;
+    align-items: center;
+    min-width: 0;
+    padding: 0;
+    gap: 10px;
+  }
+
+  .bar {
+    width: 72px;
+  }
+
+  td.act-cell:empty {
+    display: none;
+  }
+
+  .actions {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+
+  .act {
+    flex: 1 1 130px;
+  }
 }
 </style>

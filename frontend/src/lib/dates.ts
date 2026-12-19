@@ -46,6 +46,17 @@ export function isRealDate(value: string): boolean {
   return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
 }
 
+/** The years the due-date range pickers accept. Typing a year passes through 0002, 0020 and 0202 on the way to 2026. */
+export const PICKER_MIN_YEAR = 1900;
+export const PICKER_MAX_YEAR = 2200;
+
+/** True for a real `YYYY-MM-DD` date whose year is one a person would pick, so a half-typed year never counts. */
+export function isPlausibleDate(value: string): boolean {
+  if (!isRealDate(value)) return false;
+  const year = Number(value.slice(0, 4));
+  return year >= PICKER_MIN_YEAR && year <= PICKER_MAX_YEAR;
+}
+
 /** Whole days from one `YYYY-MM-DD` date to another (negative when `to` is earlier). */
 export function daysBetween(from: string, to: string): number {
   return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);

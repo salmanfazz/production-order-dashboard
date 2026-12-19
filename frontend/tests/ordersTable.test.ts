@@ -393,3 +393,86 @@ describe("DashboardView table wiring", () => {
     wrapper.unmount();
   });
 });
+
+describe("OrdersTable aria-sort", () => {
+  // What each column's first click gives, and what the reversed click gives (the wording on the sort button).
+  const EXPECTED: [SortKey, string, "ascending" | "descending", "ascending" | "descending"][] = [
+    ["id", "Order ID", "ascending", "descending"], // lowest first, then highest first
+    ["product", "Product", "ascending", "descending"], // A to Z, then Z to A
+    ["quantity", "Quantity", "descending", "ascending"], // largest first, then smallest first
+    ["status", "Status", "ascending", "descending"], // Pending first, then Completed first
+    ["due", "Due date", "ascending", "descending"], // soonest first, then latest first
+    ["priority", "Priority", "descending", "ascending"], // highest first, then lowest first
+  ];
+
+  it.each(EXPECTED)("%s: %s reads %s, then %s once reversed, and no other column is marked", (key, label, first, second) => {
+    const sortedHeads = (reverse: boolean) => {
+      const wrapper = mountTable({ sort: key, reverse });
+      const heads = wrapper.findAll("th").map((th) => [th.text().replace(/[?↕↑↓]/g, "").trim(), th.attributes("aria-sort")]);
+      wrapper.unmount();
+      return heads;
+    };
+    for (const [reverse, want] of [[false, first], [true, second]] as const) {
+      const heads = sortedHeads(reverse);
+      expect(heads.find(([name]) => name === label)?.[1]).toBe(want);
+      const others = heads.filter(([name]) => name !== label && name !== "Action");
+      expect(others.every(([, value]) => value === "none")).toBe(true);
+      expect(heads.find(([name]) => name === "Action")?.[1]).toBeUndefined();
+    }
+  });
+
+  it("puts aria-sort on the column header cell only, never on a row or a button", () => {
+    const wrapper = mountTable({ sort: "priority", reverse: false });
+    expect(wrapper.findAll("[aria-sort]").every((el) => el.element.tagName === "TH")).toBe(true);
+    expect(wrapper.findAll("[aria-sort]")).toHaveLength(6);
+    wrapper.unmount();
+  });
+
+  it("changes when the sort changes, matching the arrow and the button wording", async () => {
+    const wrapper = mountTable({ sort: "priority", reverse: false });
+    const prio = () => wrapper.findAll("th").find((th) => th.text().startsWith("Priority"))!;
+    expect(prio().attributes("aria-sort")).toBe("descending");
+    expect(prio().text()).toContain("↓");
+    expect(prio().get("button").attributes("aria-label")).toContain("highest first");
+    await wrapper.setProps({ reverse: true });
+    expect(prio().attributes("aria-sort")).toBe("ascending");
+    expect(prio().text()).toContain("↑");
+    expect(prio().get("button").attributes("aria-label")).toContain("lowest first");
+    wrapper.unmount();
+  });
+});
+
+describe("OrdersTable on a narrow screen", () => {
+  // On a phone the CSS shows each row as a card. The table roles keep it a table for assistive technology,
+  // and the data-label on each cell is what the card shows next to the value.
+  it("keeps explicit table roles so the card layout is still a table to a screen reader", () => {
+    const wrapper = mountTable();
+    expect(wrapper.get("table").attributes("role")).toBe("table");
+    expect(wrapper.get("thead").attributes("role")).toBe("rowgroup");
+    expect(wrapper.get("tbody").attributes("role")).toBe("rowgroup");
+    expect(wrapper.findAll("tr").every((tr) => tr.attributes("role") === "row")).toBe(true);
+    expect(wrapper.findAll("th").every((th) => th.attributes("role") === "columnheader")).toBe(true);
+    expect(wrapper.findAll("td").every((td) => td.attributes("role") === "cell")).toBe(true);
+    wrapper.unmount();
+  });
+
+  it("labels the quantity, due date, priority and action cells for the card layout", () => {
+    const wrapper = mountTable();
+    const cells = row(wrapper, "ORD-1002").findAll("td");
+    expect(cells.map((td) => td.attributes("data-label"))).toEqual([
+      undefined, undefined, "Quantity", undefined, "Due date", "Priority", undefined,
+    ]);
+    wrapper.unmount();
+  });
+
+  it("marks the action cell so an order with no actions leaves no empty block in the card", () => {
+    const wrapper = mountTable();
+    const done = row(wrapper, "ORD-1005").findAll("td").at(-1)!;
+    const open = row(wrapper, "ORD-1002").findAll("td").at(-1)!;
+    expect(done.classes()).toContain("act-cell");
+    expect(done.find("button").exists()).toBe(false);
+    expect(open.classes()).toContain("act-cell");
+    expect(open.findAll("button").length).toBeGreaterThan(0);
+    wrapper.unmount();
+  });
+});
