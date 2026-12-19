@@ -10,7 +10,7 @@ It was built for the SuDu AI full-stack pre-task. The focus is simple: a clear o
 - Creates a new order with product name, quantity, and due date.
 - Updates order status: Pending, In Progress, Completed.
 - Searches by product name or order ID.
-- Filters by status.
+- Filters by status and due-date range, and resets filters and sort to the default view.
 - Sorts from the table headers, with Priority highest first by default.
 - Pages through large order lists.
 - Shows a priority score for open orders.
@@ -338,7 +338,5 @@ Each phase explains the prompt, the AI output, and how the output was used.
 - No refresh token or login rate limiting.
 - No real-phone or screen-reader test pass yet.
 - The orders table slides sideways on narrow screens by design.
-- Deployment must be tested after the hosted URLs and environment variables are set.
+- Deployment still needs to be redone and verified after the hosted URLs and environment variables are set; no live demo URL is claimed yet.
 
-
-Dashboard filters include status, search, and due-date range. Table headers support sorting, and **Reset filters and sort** returns the view to Priority highest first.
