@@ -104,6 +104,13 @@ All responses use the same envelope:
 }
 ```
 
+Request bodies are plain JSON. The request id travels in the `X-Request-Id` header, not in the body:
+
+- The frontend sends a new UUID in `X-Request-Id` on every API call, including sign-in.
+- The backend keeps that id when it is a valid UUID and otherwise generates one. It returns the same id in the `X-Request-Id` response header and in the envelope `guid`, and writes it on every log line for the request.
+- When a call fails, the frontend keeps the id on the error, so a failed request can be matched to its server log line.
+- CORS allows the `X-Request-Id` request header and exposes it on the response.
+
 | Method | Endpoint | Purpose |
 |---|---|---|
 | `GET` | `/api/health` | Health check |
@@ -236,8 +243,8 @@ Current test counts:
 
 | Suite | Result |
 |---|---:|
-| Backend | 227 passed |
-| Frontend | 288 passed |
+| Backend | 247 passed |
+| Frontend | 306 passed |
 
 Tests cover API validation, status rules, priority scoring, authentication, history, frontend states, dialogs, pagination, and error handling.
 

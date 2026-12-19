@@ -159,3 +159,113 @@ already critical, and quantity only adjusts ranking by workload.
 The 80/20 score rule, score reasoning, due-date range filter, table
 sorting, and reset button were accepted after my review and merged into
 Phase 3.
+
+## Prompt 3: keep the request id from the response through to the frontend
+
+**Date:** 19 December 2026
+
+After I checked the sign-in request and response in the browser's network
+tab, I found that the response envelope already returned `guid` and `code`,
+but the frontend read only `data` and `info` and threw the `guid` away. So
+the request id existed on the server, but nobody on the client side could
+use it to find a request in the server log. I directed the fix and reviewed
+the final changes myself before accepting them.
+
+The request body should stay plain REST: no wrapper around the payload and
+no extra request code. The request id belongs in the `X-Request-Id` header,
+the same value from the browser to the response to the server log.
+
+Please make it work end to end:
+- The frontend API client creates a UUID for every request and sends it as
+  `X-Request-Id`. This covers list and history reads, sign-in, create and
+  status updates. If `crypto.randomUUID` is not available, use a safe
+  fallback.
+- The backend accepts a client `X-Request-Id` only if it is a valid UUID.
+  It must not let a client put arbitrary text in the logs. If the header is
+  missing or invalid, the server generates its own. The same id goes in the
+  response header, the envelope `guid`, and every log line for the request.
+- CORS must allow the `X-Request-Id` request header and expose it on the
+  response. Otherwise the browser would block the call or hide the header.
+- The frontend error object keeps the `guid`. The envelope check should
+  validate `guid` and `code` properly, and the envelope `code` should match
+  the HTTP status.
+- Keep the error messages users see as they are. Do not show the id in the
+  screen.
+- Do not change routes, schemas, the response envelope or the domain rules.
+- Add tests for the header on both sides and update the README test counts
+  and the API documentation.
+
+I will review the final changes myself before accepting them.
+
+## AI response
+
+### What the AI proposed
+
+Generate the id in one place in the API client, accept it in one small
+backend function that only passes a UUID, and keep everything else as it
+was. The response envelope stays the same, and the request body stays
+plain.
+
+### What was changed
+
+- The API client sends a new `X-Request-Id` on every call. The id comes
+  from `crypto.randomUUID`, with a fallback that builds the same UUID shape
+  for pages served over plain http.
+- The backend keeps a valid client UUID and generates one when the header is
+  missing or invalid. Anything that is not exactly a UUID is replaced, not
+  cleaned, so client text never reaches the log.
+- The same id appears in the response header, the envelope `guid` and the
+  log lines for that request.
+- CORS allows `X-Request-Id` on requests and still exposes it on responses.
+- `ApiError` now carries the `guid`. It takes it from the envelope, then
+  from the response header, and when there is no response at all it uses
+  the id the client sent.
+- The envelope check now requires a short `guid`, a numeric `code` and an
+  `info` text, and the `code` must equal the HTTP status. A body that does
+  not pass is shown as the same "Unexpected response from the server."
+  message as before.
+- Tests were added for both sides, and the README and design document
+  describe the header.
+
+### What is risky or missing
+
+- The id is kept on the error object but not shown in the screen. If I want
+  support staff to read it, that needs a separate decision.
+- A client that sends a valid UUID chooses its own id, so the id is for
+  tracing and is not proof of anything.
+- Ids from tools that do not use the UUID shape are replaced, so they will
+  not match the server log.
+- The browser preflight depends on the CORS setting, so it was checked
+  against the running backend as well as in tests.
+
+### Decisions I still needed to make
+
+- Whether the id should be shown in the error messages. I kept it out of the
+  screen.
+- Whether to accept other id formats. I kept UUID only.
+
+## Review round
+
+I reviewed the change myself. I checked that the request body is still the
+plain payload, that the id is only in the header, that an invalid id is
+replaced instead of echoed, and that the screen shows the same error
+messages as before. I also signed in through the running dashboard and
+checked that the id the browser sent came back unchanged in the response
+header and the envelope.
+
+## Checks run after the edits
+
+- Backend tests: 247 passed.
+- Frontend tests: 306 passed.
+- Backend typecheck and build: clean.
+- Frontend typecheck and build: clean.
+- Preflight check against the running backend: `X-Request-Id` is allowed on
+  requests and exposed on responses.
+- Sign-in and list requests in the browser: the id sent matched the response
+  header and the envelope `guid`.
+
+## How the output was used
+
+The change was accepted after my review. This prompt shows my own check of
+the network traffic, with AI helping apply the fix I specified and rerun the
+checks.
