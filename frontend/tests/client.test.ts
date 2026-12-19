@@ -110,4 +110,106 @@ describe("api client", () => {
     expect(get.body).toBeUndefined();
     expect((get.headers as Record<string, string>)["Content-Type"]).toBeUndefined();
   });
+
+  describe("request id", () => {
+    const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+    const headersOf = (fetchMock: ReturnType<typeof stubFetch>, call: number) =>
+      (fetchMock.mock.calls[call]?.[1] as RequestInit).headers as Record<string, string>;
+
+    it("sends a fresh X-Request-Id on GET, POST and PATCH", async () => {
+      const fetchMock = stubFetch(
+        { status: 200, body: envelope(200, "ok", {}) },
+        { status: 201, body: envelope(201, "made", {}) },
+        { status: 200, body: envelope(200, "ok", {}) },
+      );
+      const { client } = make();
+      await client.get("/api/orders");
+      await client.post("/api/orders", { product: "Hinge" });
+      await client.patch("/api/orders/ORD-1001", { status: "In Progress" });
+      const ids = [0, 1, 2].map((i) => headersOf(fetchMock, i)["X-Request-Id"]);
+      for (const id of ids) expect(id).toMatch(UUID);
+      expect(new Set(ids).size).toBe(3);
+    });
+
+    it("sends the header with the token and without one (sign-in)", async () => {
+      const fetchMock = stubFetch(
+        { status: 200, body: envelope(200, "ok", {}) },
+        { status: 200, body: envelope(200, "ok", {}) },
+      );
+      await make(null).client.post("/api/auth/login", { email: "a@b.c", password: "x" });
+      await make("abc.def").client.get("/api/orders");
+      expect(headersOf(fetchMock, 0)["X-Request-Id"]).toMatch(UUID);
+      expect(headersOf(fetchMock, 1)["X-Request-Id"]).toMatch(UUID);
+    });
+
+    it("keeps the request body plain: no id in the body or the URL", async () => {
+      const fetchMock = stubFetch({ status: 201, body: envelope(201, "made", {}) });
+      await make().client.post("/api/orders", { product: "Hinge" });
+      const init = fetchMock.mock.calls[0]?.[1] as RequestInit;
+      expect(init.body).toBe(JSON.stringify({ product: "Hinge" }));
+      expect(fetchMock.mock.calls[0]?.[0]).toBe("http://api.test/api/orders");
+    });
+
+    it("puts the envelope guid on the ApiError", async () => {
+      const guid = "3f2b8c1e-5d4a-4e7b-9a60-1c2d3e4f5a6b";
+      stubFetch({ status: 409, body: { ...envelope(409, "Already In Progress."), guid } });
+      const err = await make().client.patch("/api/orders/ORD-1", { status: "In Progress" }).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(ApiError);
+      expect((err as ApiError).guid).toBe(guid);
+      expect((err as ApiError).message).toBe("Already In Progress.");
+    });
+
+    it("keeps the guid on a 401 and still signs out", async () => {
+      const guid = "3f2b8c1e-5d4a-4e7b-9a60-1c2d3e4f5a6b";
+      stubFetch({ status: 401, body: { ...envelope(401, "Please sign in."), guid } });
+      const { client, onUnauthorized } = make("t");
+      const err = await client.get("/api/orders").catch((e: unknown) => e);
+      expect((err as ApiError).guid).toBe(guid);
+      expect(onUnauthorized).toHaveBeenCalledTimes(1);
+    });
+
+    it("falls back to the X-Request-Id response header when the body is not an envelope", async () => {
+      const guid = "3f2b8c1e-5d4a-4e7b-9a60-1c2d3e4f5a6b";
+      stubFetch({ status: 502, text: "<html>Bad gateway</html>", headers: { "X-Request-Id": guid } });
+      const err = await make().client.get("/api/orders").catch((e: unknown) => e);
+      expect((err as ApiError).guid).toBe(guid);
+      expect((err as ApiError).message).toBe("Unexpected response from the server.");
+    });
+
+    it("falls back to the id it sent when the response carries none", async () => {
+      const fetchMock = stubFetch({ status: 502, text: "<html>Bad gateway</html>" });
+      const err = await make().client.get("/api/orders").catch((e: unknown) => e);
+      expect((err as ApiError).guid).toBe(headersOf(fetchMock, 0)["X-Request-Id"]);
+    });
+
+    it("quotes the id it sent when the network fails", async () => {
+      const fetchMock = vi.fn().mockRejectedValue(new TypeError("Failed to fetch"));
+      vi.stubGlobal("fetch", fetchMock);
+      const err = await make().client.get("/api/orders").catch((e: unknown) => e);
+      expect((err as ApiError).code).toBe(0);
+      expect((err as ApiError).guid).toBe(headersOf(fetchMock, 0)["X-Request-Id"]);
+    });
+
+    it("does not trust an envelope whose code disagrees with the HTTP status", async () => {
+      stubFetch({ status: 500, body: envelope(200, "All fine.", {}) });
+      const err = await make().client.get("/api/orders").catch((e: unknown) => e);
+      expect((err as ApiError).code).toBe(500);
+      expect((err as ApiError).message).toBe("Unexpected response from the server.");
+    });
+
+    it.each([
+      ["no guid", { code: 200, info: "ok", data: {} }],
+      ["an empty guid", { guid: "", code: 200, info: "ok", data: {} }],
+      ["a very long guid", { guid: "x".repeat(129), code: 200, info: "ok", data: {} }],
+      ["a non-string guid", { guid: 7, code: 200, info: "ok", data: {} }],
+      ["a non-numeric code", { guid: "g", code: "200", info: "ok", data: {} }],
+      ["a non-string info", { guid: "g", code: 200, info: null, data: {} }],
+    ])("treats a body with %s as an unexpected response", async (_name, body) => {
+      stubFetch({ status: 200, body });
+      await expect(make().client.get("/api/orders")).rejects.toMatchObject({
+        code: 200,
+        message: "Unexpected response from the server.",
+      });
+    });
+  });
 });

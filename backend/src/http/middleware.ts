@@ -10,8 +10,20 @@ export type LogFn = (line: string) => void;
 export const defaultLog: LogFn =
   process.env.NODE_ENV === "test" ? () => undefined : (line) => console.log(line);
 
-export const requestId: RequestHandler = (_req, res, next) => {
-  const guid = randomUUID();
+const REQUEST_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Returns the client's X-Request-Id only when it is a plain UUID. Anything else (wrong length,
+ * extra characters, control characters, several comma-joined values) is rejected whole rather
+ * than cleaned, so client-chosen text never reaches the log.
+ */
+export function acceptRequestId(raw: string | undefined): string | undefined {
+  return raw !== undefined && REQUEST_ID_PATTERN.test(raw) ? raw : undefined;
+}
+
+/** Keeps the client's request id when it is valid, so one id follows a call from browser to log. */
+export const requestId: RequestHandler = (req, res, next) => {
+  const guid = acceptRequestId(req.get("x-request-id")) ?? randomUUID();
   res.locals.guid = guid;
   res.setHeader("X-Request-Id", guid);
   next();
@@ -28,7 +40,7 @@ export function corsAllowList(frontendOrigin: string): RequestHandler {
       callback(null, origin !== undefined && allowed.includes(origin));
     },
     methods: ["GET", "POST", "PATCH", "OPTIONS"],
-    allowedHeaders: ["Content-Type", "Authorization"],
+    allowedHeaders: ["Content-Type", "Authorization", "X-Request-Id"],
     exposedHeaders: ["X-Request-Id"],
     maxAge: 600,
   });

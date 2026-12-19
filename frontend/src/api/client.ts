@@ -1,12 +1,16 @@
+import { newRequestId } from "./requestId";
 import type { Envelope } from "./types";
 
 export class ApiError extends Error {
   code: number;
+  /** The request id of the failed call (X-Request-Id), for matching it to the server log. */
+  guid: string | undefined;
 
-  constructor(code: number, message: string) {
+  constructor(code: number, message: string, guid?: string) {
     super(message);
     this.name = "ApiError";
     this.code = code;
+    this.guid = guid;
   }
 }
 
@@ -37,15 +41,31 @@ function buildQuery(params: QueryParams | undefined): string {
   return parts.length > 0 ? `?${parts.join("&")}` : "";
 }
 
+const MAX_GUID_LENGTH = 128;
+
+/**
+ * True for a well-formed response envelope: a short guid string, a numeric code, an info string
+ * and a `data` field. The code is compared with the HTTP status separately, in `request`.
+ */
 function isEnvelope(value: unknown): value is Envelope<unknown> {
-  return typeof value === "object" && value !== null && "data" in value && "info" in value;
+  if (typeof value !== "object" || value === null) return false;
+  const v = value as Record<string, unknown>;
+  return (
+    typeof v.guid === "string" &&
+    v.guid.length > 0 &&
+    v.guid.length <= MAX_GUID_LENGTH &&
+    typeof v.code === "number" &&
+    typeof v.info === "string" &&
+    "data" in v
+  );
 }
 
 export function createClient(options: ClientOptions): ApiClient {
   const base = options.baseUrl.replace(/\/+$/, "");
 
   async function request<T>(method: string, path: string, params?: QueryParams, body?: unknown): Promise<T> {
-    const headers: Record<string, string> = { Accept: "application/json" };
+    const requestId = newRequestId();
+    const headers: Record<string, string> = { Accept: "application/json", "X-Request-Id": requestId };
     const token = options.getToken();
     if (token) headers.Authorization = `Bearer ${token}`;
     const init: RequestInit = { method, headers };
@@ -58,7 +78,8 @@ export function createClient(options: ClientOptions): ApiClient {
     try {
       res = await fetch(`${base}${path}${buildQuery(params)}`, init);
     } catch {
-      throw new ApiError(0, NETWORK_MESSAGE);
+      // No response, so the id we sent is the only one there is to quote.
+      throw new ApiError(0, NETWORK_MESSAGE, requestId);
     }
 
     let parsed: unknown;
@@ -67,14 +88,18 @@ export function createClient(options: ClientOptions): ApiClient {
     } catch {
       parsed = undefined;
     }
-    const envelope = isEnvelope(parsed) ? parsed : undefined;
+    // The API always sets the envelope code to the HTTP status; a body that disagrees did not
+    // come from the API (a proxy's error page, for example) and is not trusted.
+    const envelope = isEnvelope(parsed) && parsed.code === res.status ? parsed : undefined;
+    // The envelope guid, else the response header, else the id this request was sent with.
+    const guid = envelope?.guid ?? res.headers.get("X-Request-Id") ?? requestId;
 
     if (res.status === 401) {
       options.onUnauthorized();
-      throw new ApiError(401, envelope?.info || UNEXPECTED_MESSAGE);
+      throw new ApiError(401, envelope?.info || UNEXPECTED_MESSAGE, guid);
     }
-    if (!envelope) throw new ApiError(res.status, UNEXPECTED_MESSAGE);
-    if (!res.ok) throw new ApiError(res.status, envelope.info || UNEXPECTED_MESSAGE);
+    if (!envelope) throw new ApiError(res.status, UNEXPECTED_MESSAGE, guid);
+    if (!res.ok) throw new ApiError(res.status, envelope.info || UNEXPECTED_MESSAGE, guid);
     return envelope.data as T;
   }
 

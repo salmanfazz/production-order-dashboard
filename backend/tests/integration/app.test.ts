@@ -120,6 +120,65 @@ describe("app wiring", () => {
   });
 });
 
+describe("request id correlation", () => {
+  const CLIENT_ID = "3f2b8c1e-5d4a-4e7b-9a60-1c2d3e4f5a6b";
+
+  it("logs the client's request id for the request and for a 500", async () => {
+    const lines: string[] = [];
+    const app = createApp(
+      { pool: stubPool(), clock: () => new Date(), jwtSecret: "s", frontendOrigin: ORIGIN, scorer: new RuleBasedScorer() },
+      {
+        log: (l) => lines.push(l),
+        extraRoutes: (a) =>
+          a.get("/boom", () => {
+            throw new Error("secret");
+          }),
+      },
+    );
+    const res = await request(app).get("/boom").set("X-Request-Id", CLIENT_ID);
+    expect(res.body.guid).toBe(CLIENT_ID);
+    expect(res.headers["x-request-id"]).toBe(CLIENT_ID);
+    expect(lines).toHaveLength(2);
+    expect(lines.every((l) => l.startsWith(CLIENT_ID))).toBe(true);
+  });
+
+  it("does not log an invalid client id; it logs the generated guid instead", async () => {
+    const lines: string[] = [];
+    const app = createApp(
+      { pool: stubPool(), clock: () => new Date(), jwtSecret: "s", frontendOrigin: ORIGIN, scorer: new RuleBasedScorer() },
+      { log: (l) => lines.push(l) },
+    );
+    const res = await request(app).get("/api/health").set("X-Request-Id", "bad id value");
+    expect(res.body.guid).not.toBe("bad id value");
+    expect(lines.join("\n")).not.toContain("bad id value");
+    expect(lines.every((l) => l.startsWith(res.body.guid))).toBe(true);
+  });
+
+  it("echoes the client id on the 404 envelope too", async () => {
+    const res = await request(build()).get("/nope").set("X-Request-Id", CLIENT_ID);
+    expect(res.status).toBe(404);
+    expect(res.body.guid).toBe(CLIENT_ID);
+    expect(res.headers["x-request-id"]).toBe(CLIENT_ID);
+  });
+
+  it("allows the X-Request-Id request header in a preflight from the allowed origin", async () => {
+    const res = await request(build())
+      .options("/api/orders")
+      .set("Origin", ORIGIN)
+      .set("Access-Control-Request-Method", "GET")
+      .set("Access-Control-Request-Headers", "authorization,x-request-id");
+    expect(res.status).toBe(204);
+    expect(res.headers["access-control-allow-headers"]?.toLowerCase()).toContain("x-request-id");
+  });
+
+  it("exposes X-Request-Id to the browser and echoes the id on a cross-origin response", async () => {
+    const res = await request(build()).get("/api/health").set("Origin", ORIGIN).set("X-Request-Id", CLIENT_ID);
+    expect(res.headers["access-control-expose-headers"]?.toLowerCase()).toContain("x-request-id");
+    expect(res.headers["x-request-id"]).toBe(CLIENT_ID);
+    expect(res.body.guid).toBe(CLIENT_ID);
+  });
+});
+
 describe("CORS on error responses", () => {
   const throwing = (a: Express) =>
     a.get("/boom", () => {
