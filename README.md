@@ -236,7 +236,7 @@ Current test counts:
 | Suite | Result |
 |---|---:|
 | Backend | 216 passed |
-| Frontend | 256 passed |
+| Frontend | 258 passed |
 
 Tests cover API validation, status rules, priority scoring, authentication, history, frontend states, dialogs, pagination, and error handling.
 

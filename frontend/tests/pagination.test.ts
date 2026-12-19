@@ -17,6 +17,12 @@ describe("PaginationBar", () => {
     expect(bar({ filtered: true }).text()).toContain("Showing 1 to 20 of 134 orders that match");
   });
 
+  it("says 'order' for a single order", () => {
+    expect(bar({ pages: 1, total: 1, from: 1, to: 1 }).text()).toContain("Showing 1 to 1 of 1 order");
+    expect(bar({ pages: 1, total: 1, from: 1, to: 1 }).text()).not.toContain("1 orders");
+    expect(bar({ pages: 1, total: 1, from: 1, to: 1, filtered: true }).text()).toContain("of 1 order that matches");
+  });
+
   it("disables Previous on the first page and Next on the last", () => {
     const first = bar();
     expect(first.findAll("button")[0]!.attributes("disabled")).toBeDefined();

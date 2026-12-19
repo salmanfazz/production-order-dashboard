@@ -68,6 +68,7 @@ const previewText = computed(() => {
     const result = previewPriority(n, dueDate.value, today.value);
     if (result) return `Priority if created now: ${result.score} (${result.level}). ${result.reason}`;
   }
+  if (n !== null && isRealDate(dueDate.value) && dueDateError(dueDate.value) !== "") return "Pick a due date of today or later to see the priority this order would get.";
   return "Enter a quantity and due date to see the priority this order would get.";
 });
 

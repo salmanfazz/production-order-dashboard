@@ -68,6 +68,7 @@ onMounted(() => {
         <div class="heading">
           <h2 id="ord-h">All orders</h2>
           <span>Click a row to see its score breakdown and history.</span>
+          <span class="swipe">Slide the table sideways to see quantity, status, due date, priority and actions.</span>
         </div>
 
         <OrdersToolbar v-if="screen.toolbar" />
@@ -149,5 +150,16 @@ h2 {
 .heading span {
   font-size: 12px;
   color: var(--color-muted);
+}
+
+/* The table is wider than a phone, so it slides sideways inside its box. Say so on narrow screens only. */
+.heading .swipe {
+  display: none;
+}
+
+@media (max-width: 760px) {
+  .heading .swipe {
+    display: block;
+  }
 }
 </style>

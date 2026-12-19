@@ -56,6 +56,11 @@ describe("DashboardView screen states", () => {
     expect(w.text()).toContain("Showing 1 to 2 of 2 orders");
   });
 
+  it("tells narrow-screen users that the table slides sideways (the hint is hidden by CSS on wide screens)", async () => {
+    const w = await mountView(fakeClient([order("ORD-1001")]));
+    expect(w.get(".swipe").text()).toContain("Slide the table sideways");
+  });
+
   it("an empty database shows the empty panel, no toolbar and no pagination, and New order opens the dialog", async () => {
     const client = fakeClient([]);
     client.get.mockImplementation(async () => list([], 0, NONE));

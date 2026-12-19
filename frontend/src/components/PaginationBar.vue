@@ -9,7 +9,7 @@ const emit = defineEmits<{ page: [n: number] }>();
 
 <template>
   <div v-if="total > 0" class="bar">
-    <span class="range">Showing {{ from }} to {{ to }} of {{ total }} orders{{ filtered ? " that match" : "" }}</span>
+    <span class="range">Showing {{ from }} to {{ to }} of {{ total }} {{ total === 1 ? "order" : "orders" }}{{ filtered ? (total === 1 ? " that matches" : " that match") : "" }}</span>
     <nav aria-label="Pagination" class="nav">
       <button type="button" class="btn" :disabled="page <= 1" @click="emit('page', page - 1)">Previous</button>
       <span class="count">Page {{ page }} of {{ pages }}</span>
