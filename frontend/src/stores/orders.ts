@@ -263,6 +263,18 @@ export const useOrdersStore = defineStore("orders", () => {
     await fetch();
   }
 
+  /** The default view: All statuses, no search, no date range, priority sort (highest first), page 1. One refetch. */
+  async function resetView(): Promise<void> {
+    query.value.filter = "All";
+    query.value.q = "";
+    query.value.sort = "priority";
+    query.value.reverse = false;
+    resetDueRange();
+    query.value.page = 1;
+    revealId.value = null;
+    await fetch();
+  }
+
   async function setSort(key: SortKey): Promise<void> {
     if (query.value.sort === key) {
       query.value.reverse = !query.value.reverse;
@@ -414,6 +426,7 @@ export const useOrdersStore = defineStore("orders", () => {
     setDueRange,
     clearDueRange,
     clearFilters,
+    resetView,
     setSort,
     setPage,
     changeStatus,

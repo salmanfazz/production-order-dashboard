@@ -228,3 +228,84 @@ describe("OrdersToolbar due-date range", () => {
     expect(client.get).not.toHaveBeenCalled();
   });
 });
+
+describe("OrdersToolbar reset filters", () => {
+  it("is hidden until a filter is active", async () => {
+    const { wrapper } = await mountToolbar();
+    expect(wrapper.find("#btn-reset-filters").exists()).toBe(false);
+    await button(wrapper, "Pending").trigger("click");
+    await flushPromises();
+    expect(wrapper.get("#btn-reset-filters").text()).toBe("Reset filters and sort");
+    wrapper.unmount();
+  });
+
+  it("shows when the table is sorted away from the default, and a reset puts the sort back", async () => {
+    const { wrapper, store } = await mountToolbar();
+    await store.setSort("due");
+    await flushPromises();
+    expect(wrapper.find("#btn-reset-filters").exists()).toBe(true);
+    client.get.mockClear();
+    await wrapper.get("#btn-reset-filters").trigger("click");
+    await flushPromises();
+    expect(store.query).toMatchObject({ sort: "priority", reverse: false });
+    expect(wrapper.find("#btn-reset-filters").exists()).toBe(false);
+    expect(client.get).toHaveBeenCalledTimes(1);
+    await store.setSort("priority");
+    await flushPromises();
+    expect(wrapper.find("#btn-reset-filters").exists()).toBe(true);
+    wrapper.unmount();
+  });
+
+  it("shows for a search text or a date range too", async () => {
+    const { wrapper } = await mountToolbar();
+    await wrapper.get("#f-search").setValue("hinge");
+    expect(wrapper.find("#btn-reset-filters").exists()).toBe(true);
+    await wrapper.get("#f-search").setValue("");
+    expect(wrapper.find("#btn-reset-filters").exists()).toBe(false);
+    await openRange(wrapper);
+    await wrapper.get("#f-due-from").setValue("2026-12-10");
+    expect(wrapper.find("#btn-reset-filters").exists()).toBe(true);
+    wrapper.unmount();
+  });
+
+  it("clears status, search, the date range and the sort with one refetch", async () => {
+    const { wrapper, store } = await mountToolbar();
+    await store.setSort("quantity");
+    await button(wrapper, "Pending").trigger("click");
+    await wrapper.get("#f-search").setValue("hinge");
+    await openRange(wrapper);
+    await wrapper.get("#f-due-from").setValue("2026-12-10");
+    await wrapper.get("#f-due-to").setValue("2026-12-20");
+    await vi.advanceTimersByTimeAsync(300);
+    await flushPromises();
+    client.get.mockClear();
+    await wrapper.get("#btn-reset-filters").trigger("click");
+    await vi.advanceTimersByTimeAsync(500);
+    await flushPromises();
+    expect(store.query).toMatchObject({ filter: "All", q: "", dueFrom: "", dueTo: "", sort: "priority", reverse: false });
+    expect((wrapper.get("#f-search").element as HTMLInputElement).value).toBe("");
+    expect(wrapper.find("#btn-reset-filters").exists()).toBe(false);
+    expect(wrapper.find("#f-range-panel").exists()).toBe(false);
+    expect(client.get).toHaveBeenCalledTimes(1);
+    expect(client.get).toHaveBeenCalledWith("/api/orders", { page: 1, pageSize: 20, sort: "priority" });
+    wrapper.unmount();
+  });
+
+  it("also drops a typed search that has not been sent yet, and an invalid range", async () => {
+    const { wrapper, store } = await mountToolbar();
+    await wrapper.get("#f-search").setValue("hin");
+    await openRange(wrapper);
+    await wrapper.get("#f-due-from").setValue("2026-12-20");
+    await wrapper.get("#f-due-to").setValue("2026-12-10");
+    await vi.advanceTimersByTimeAsync(300);
+    client.get.mockClear();
+    await wrapper.get("#btn-reset-filters").trigger("click");
+    await vi.advanceTimersByTimeAsync(600);
+    await flushPromises();
+    expect(store.rangeError).toBeNull();
+    expect(store.query).toMatchObject({ q: "", dueFrom: "", dueTo: "" });
+    expect(client.get).toHaveBeenCalledTimes(1);
+    expect(client.get).toHaveBeenCalledWith("/api/orders", { page: 1, pageSize: 20, sort: "priority" });
+    wrapper.unmount();
+  });
+});

@@ -74,6 +74,28 @@ function clearRange(): void {
   void orders.clearDueRange();
 }
 
+// Reset: the default view again. Status back to All, no search text, no due-date range, priority sort.
+const viewChanged = computed(
+  () =>
+    orders.query.filter !== "All" ||
+    search.value !== "" ||
+    rangeSet.value ||
+    orders.query.sort !== "priority" ||
+    orders.query.reverse,
+);
+
+function resetView(): void {
+  clearTimeout(timer);
+  timer = undefined;
+  clearTimeout(rangeTimer);
+  rangeTimer = undefined;
+  search.value = "";
+  dueFrom.value = "";
+  dueTo.value = "";
+  rangeOpen.value = false;
+  void orders.resetView();
+}
+
 function clearSearch(): void {
   search.value = "";
 }
@@ -163,6 +185,7 @@ onBeforeUnmount(() => {
           </div>
         </div>
       </div>
+      <button v-if="viewChanged" id="btn-reset-filters" type="button" class="chip reset" @click="resetView">Reset filters and sort</button>
       <div class="search">
         <label for="f-search">Search by ID or product</label>
         <input
@@ -215,6 +238,10 @@ onBeforeUnmount(() => {
   border-color: var(--color-ink);
   background: var(--color-ink);
   color: #fff;
+}
+
+.chip.reset {
+  border-style: dashed;
 }
 
 .chip:disabled {

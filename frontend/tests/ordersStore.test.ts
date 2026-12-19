@@ -408,6 +408,25 @@ describe("due-date range", () => {
   });
 });
 
+describe("resetView", () => {
+  it("goes back to the default view with one fetch and no leftover reveal", async () => {
+    answerLists(client, []);
+    const s = useOrdersStore();
+    await s.setFilter("Pending");
+    await s.setSearch("hinge");
+    await s.setDueRange("2026-12-10", "2026-12-20");
+    await s.setSort("quantity");
+    await s.setSort("quantity");
+    s.query.page = 3;
+    client.get.mockClear();
+    await s.resetView();
+    expect(s.query).toEqual({ page: 1, pageSize: 20, filter: "All", q: "", sort: "priority", reverse: false, dueFrom: "", dueTo: "" });
+    expect(s.rangeActive).toBe(false);
+    expect(client.get).toHaveBeenCalledTimes(1);
+    expect(client.get).toHaveBeenCalledWith("/api/orders", { page: 1, pageSize: 20, sort: "priority" });
+  });
+});
+
 describe("query setters", () => {
   it("setSort on the active key flips reverse; a new key sets it false", async () => {
     answerLists(client, []);
