@@ -1,4 +1,4 @@
-# Phase 4: Deployment preparation
+# Phase 4: Deployment
 
 Date: 19 December 2026
 
@@ -27,21 +27,46 @@ step by step:
    `VITE_API_URL` to the hosted backend URL before building, because the
    frontend reads it at build time.
 
-The account, project, secret values, and final deployment approval stay with
-me. AI help is limited to checking configuration, build settings, environment
-variable names, CORS, and logs if something fails.
+Account ownership, organisation choice, database password, CLI login, and
+final deployment approval stay with me. With my approval at each step, AI
+helped with project setup, applying the schema and seed, hosting environment
+setup, configuration and CORS checks, deployment logs, CLI deployment, and
+the later Phase 5 redeploy. Secret values are not recorded in this log.
 
 Deployment is not called done from local success alone. The hosted frontend,
-API, database, CORS, and demo login must be tested together, including sign
-in, order list, search, filter, sort, create order, status update, activity
-history, and mobile layout on a real phone. The live demo URL is added to
-the README only after that verification passes.
+API, database, CORS, and demo login must be tested together. The live demo
+URL is added to the README only after hosted verification, with any remaining
+browser UI or real-phone recheck stated plainly.
 
 ## How the output was used
 
-I used this as the deployment preparation checklist and kept the account,
-secrets, and final approval under my own control. Configuration and log
-checks are used only to diagnose deployment issues. The README deployment
-section stays as a plan until the hosted version is verified; after
-verification, the live demo URL and any deployment-specific notes are added
-from the actual result.
+I used this as the deployment checklist and kept account ownership, secrets,
+and final approval under my own control. AI help was used for setup steps I
+approved, configuration and log checks, deployment, and redeploy verification.
+The README now records the actual hosted URLs and the checks that passed,
+with remaining hosted browser UI and real-phone fixed-layout rechecks listed
+as pending.
+
+## Actual deployment result
+
+- Frontend: https://production-order-dashboard-five.vercel.app
+- Backend API: https://production-order-dashboard-api.vercel.app
+- Database: Supabase PostgreSQL
+- Hosting: two Vercel projects from this monorepo, `frontend/` for the web
+  app and `backend/` for the API.
+- Environment variable names: `DATABASE_URL`, `JWT_SECRET`, and
+  `FRONTEND_ORIGIN` for the backend; `VITE_API_URL` for the frontend.
+
+Verified on the hosted deployment: API health, demo login, order list,
+search/filter/sort responses, activity history, CORS preflight for the exact
+frontend origin, other origins receiving no CORS allow-origin, and the
+`X-Request-Id` response header matching the response envelope `guid`.
+Before Phase 5, I checked the hosted app myself, including on a real phone,
+and AI helped cross-check it in Chrome. After the Phase 5 redeploy, both
+Vercel projects reported Ready in production and the hosted API/CORS/guid
+checks passed again.
+
+Still pending: a full hosted browser UI pass after the Phase 5 redeploy and
+my real-phone recheck of the fixed layout. `DATABASE_CA` is not set, so the
+database connection is encrypted but the server certificate is not verified
+against a CA.

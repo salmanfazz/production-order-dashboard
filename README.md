@@ -4,6 +4,9 @@ A small dashboard for manufacturing managers to view, create, and update product
 
 It was built for the SuDu AI full-stack pre-task. The focus is simple: a clear order workflow, a reliable API, tested business rules, and documentation that is easy to review.
 
+**Live demo:** https://production-order-dashboard-five.vercel.app
+**Hosted API:** https://production-order-dashboard-api.vercel.app
+
 ## What it does
 
 - Shows production orders in a table: Order ID, Product Name, Quantity, Status, and Due Date.
@@ -17,6 +20,7 @@ It was built for the SuDu AI full-stack pre-task. The focus is simple: a clear o
 - Shows activity history for the selected order.
 - Supports Undo for reversible status changes.
 - Uses JWT login with one seeded demo manager account.
+- On a phone, orders become cards and New order floats at the bottom right, so the main actions stay reachable without sideways scrolling.
 
 ## Tech stack
 
@@ -27,7 +31,7 @@ It was built for the SuDu AI full-stack pre-task. The focus is simple: a clear o
 | Database | PostgreSQL |
 | Auth | JWT |
 | Tests | Vitest, Supertest |
-| Hosting plan | Vercel for frontend and backend, Supabase PostgreSQL |
+| Hosting | Vercel for frontend and backend, Supabase PostgreSQL |
 
 ## Run locally
 
@@ -243,8 +247,8 @@ Current test counts:
 
 | Suite | Result |
 |---|---:|
-| Backend | 247 passed |
-| Frontend | 306 passed |
+| Backend | 249 passed |
+| Frontend | 366 passed |
 
 Tests cover API validation, status rules, priority scoring, authentication, history, frontend states, dialogs, pagination, and error handling.
 
@@ -277,35 +281,34 @@ If this module grows, I would scale in this order:
 
 ## Deployment
 
-I chose Supabase for PostgreSQL and Vercel for hosting because they are
-simple for a reviewer to understand and they fit this project shape:
-one frontend app, one backend API, and one hosted PostgreSQL database.
+The dashboard is deployed as one monorepo with two Vercel projects and a
+Supabase PostgreSQL database:
 
-Deployment plan:
+- Frontend: https://production-order-dashboard-five.vercel.app
+- Backend API: https://production-order-dashboard-api.vercel.app
+- Database: Supabase PostgreSQL
 
-1. Create a Supabase PostgreSQL database.
-2. Run the schema and seed scripts against the hosted database.
-3. Deploy the backend from `backend/` to Vercel.
-4. Set backend environment variables:
-   - `DATABASE_URL`
-   - `JWT_SECRET`
-   - `FRONTEND_ORIGIN`
-5. Check the backend health endpoint.
-6. Deploy the frontend from `frontend/` to Vercel.
-7. Set frontend environment variable:
-   - `VITE_API_URL`
-8. Open the frontend and sign in with the demo account.
-9. Test the main flow: list orders, filter, search, sort, create order,
-   update status, and view activity history.
+The frontend is deployed from `frontend/` and reads `VITE_API_URL` at build
+time. The backend is deployed from `backend/` and uses `DATABASE_URL`,
+`JWT_SECRET`, and `FRONTEND_ORIGIN` in the hosting environment. Secret values
+are kept in the hosting settings, not in this repository.
 
-Phase 4 deployment preparation is recorded in
-[ai-usage/phase-4-deployment.md](ai-usage/phase-4-deployment.md). The live
-demo URL will be added only after hosted verification passes.
+Hosted checks verified the API health endpoint, demo login, order list,
+search/filter/sort responses, activity history, CORS preflight for the exact
+frontend origin, and `X-Request-Id` matching the response envelope `guid`.
+Before the Phase 5 fixes, I also checked the hosted app myself, including on
+a real phone, and AI helped cross-check it in Chrome. After the Phase 5
+redeploy, the hosted API, CORS, request-id correlation, frontend bundle, and
+phone-layout CSS were checked again.
 
-I would not call deployment done until the hosted frontend, hosted API,
-database connection, CORS origin, and demo login are tested together.
-Local success is not enough because serverless hosting can behave
-differently from a local Express server.
+Still pending after the Phase 5 redeploy: a full hosted browser UI pass and
+my real-phone recheck of the fixed layout. Those are listed under Known
+limitations rather than claimed as done.
+
+Deployment preparation and the actual deployment result are recorded in
+[ai-usage/phase-4-deployment.md](ai-usage/phase-4-deployment.md), and the
+production review is recorded in
+[ai-usage/phase-5-production-review.md](ai-usage/phase-5-production-review.md).
 
 ## SuDu AI 80% automation goal
 
@@ -320,7 +323,8 @@ To keep this README clean and focused on the product, the detailed AI usage expl
 - [Phase 1: brainstorming, scope, and mockup](ai-usage/phase-1-brainstorming.md)
 - [Phase 2: design spec, build plan, and build](ai-usage/phase-2-spec-plan-and-build.md)
 - [Phase 3: review and fixes](ai-usage/phase-3-review-and-fixes.md)
-- [Phase 4: deployment preparation](ai-usage/phase-4-deployment.md)
+- [Phase 4: deployment](ai-usage/phase-4-deployment.md)
+- [Phase 5: production review and fixes](ai-usage/phase-5-production-review.md)
 
 Each phase explains the prompt, the AI output, and how the output was used.
 
@@ -336,7 +340,8 @@ Each phase explains the prompt, the AI output, and how the output was used.
 
 - No user registration or role management.
 - No refresh token or login rate limiting.
-- No real-phone or screen-reader test pass yet.
-- The orders table slides sideways on narrow screens by design.
-- Deployment still needs to be redone and verified after the hosted URLs and environment variables are set; no live demo URL is claimed yet.
-
+- The demo login is public for review, so anyone with the live URL can sign in and change demo orders.
+- The pre-fix phone-layout finding was confirmed on a real phone. After the Phase 5 redeploy, a full hosted browser UI pass and a real-phone recheck of the fixed layout are still pending.
+- No screen-reader test pass yet. The mobile card layout keeps explicit table roles and labels, but that is not a substitute for assistive-technology testing.
+- `DATABASE_CA` is not set in the hosted backend environment, so the database connection is encrypted but the server certificate is not verified against a CA. That is acceptable for this demo, not for a stricter production setup.
+- Duplicate-product warning is best-effort: it checks up to 100 matching orders from search, so an exact match can be missed in a much larger matching set.

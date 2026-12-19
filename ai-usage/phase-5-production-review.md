@@ -2,7 +2,7 @@
 
 Date: 19 December 2026
 
-Status: draft. It is not linked from the README or from the AI usage index yet.
+Status: fixes committed and redeployed. Hosted browser UI QC and my real-phone recheck of the fixed layout are still pending.
 
 ## Prompt
 
@@ -74,14 +74,14 @@ are clean, and both builds succeed.
 
 ## How the output was used
 
-I treated the AI's changes as a proposal for my review. They are uncommitted,
-so I can read the full diff before anything is committed or redeployed. Two
-behaviour choices in the proposal still need my final review:
+I treated the AI's changes as a proposal for my review, read the diff and
+test results, and approved committing and redeploying them. Two behaviour
+choices were kept from the proposal:
 
-- **Duplicate warning.** The proposal warns but never blocks, because the same
-  product can be ordered again.
-- **Page after create.** The proposal returns the table to page 1 after a
-  create, while keeping the sort and filters.
+- **Duplicate warning.** It warns but never blocks, because the same product
+  can be ordered again.
+- **Page after create.** The table returns to page 1 after a create, while
+  keeping the sort and filters.
 - **No guesses.** Claude Code did not sign in on the production site or enter
   the demo password there while applying these fixes. The production QC was
   mine, the Chrome cross-check was done with AI help, and the final hosted
@@ -122,9 +122,9 @@ hosted app still needs my real-phone recheck.
 - The server keeps a valid request id sent by the frontend and returns it in the
   `X-Request-Id` response header and in the response `guid`. The code exposes the
   header to the browser, and the Phase 3 tests cover the correlation.
-- After the redeploy I will read the request and response headers again in the
-  browser's network panel to confirm that the id sent, the id returned and the
-  `guid` match on real calls.
+- After the Phase 5 redeploy, hosted API checks confirmed CORS and that the
+  `X-Request-Id` response header matches the response envelope `guid`. A
+  browser network-panel recheck during the hosted UI pass is still pending.
 
 ## Sort and edge-case findings
 
@@ -155,21 +155,26 @@ hosted app still needs my real-phone recheck.
   signed-in reload on production was not tested. Browser extensions and a slow
   first call to the hosted API remain possible outside causes.
 
-## Pending after redeploy
+## Redeploy result and pending checks
 
-Nothing in this phase has been deployed. The sequence is: I approve the diff,
-then commit, then redeploy, then hosted and real-phone QC, then update this
-Phase 5 log and the README with the actual result. After the redeploy I will
-check on the hosted site:
+The Phase 5 code fixes were committed as `89beb90` and this log as
+`86239e9`, then the frontend and backend were redeployed to production.
+Both Vercel projects reported Ready. Hosted checks after redeploy passed for
+API health, demo login, order list, search/filter/sort responses, activity
+history, quantity maximum validation, CORS, request-id/guid correlation,
+frontend deep link, bundle API address, inline favicon, phone-layout CSS,
+and runtime error logs.
 
-- Sign in, then the full flow: list, filter, search, sort, create, status change
-  and activity history.
-- Phone layout on a real phone: New order button, search, order cards, sort
-  buttons and action buttons.
+Still pending on the hosted site:
+
+- Full browser UI flow: sign in, list, filter, search, sort, create, status
+  change, Undo, Complete confirmation, and activity history.
+- Phone layout on a real phone: floating New order button, search, order
+  cards, sort buttons and action buttons.
 - Create an order while sorted and filtered, and read the notice.
 - Type a date range with the keyboard and with the date picker.
 - Reload while signed in and look at the console again.
-- Request headers, CORS and request ids in the network panel.
+- Request headers, CORS and request ids in the browser network panel.
 
-Only after that hosted and real-phone QC will I update this log and the README
-with the actual result and link this phase from the AI usage index.
+This log is linked from the README and the AI usage index. The pending items
+above are not claimed as verified yet.
