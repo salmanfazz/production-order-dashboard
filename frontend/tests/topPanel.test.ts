@@ -6,7 +6,7 @@ import { setOrdersApi, useOrdersStore } from "../src/stores/orders";
 import { asApi, fakeClient, order } from "./fixtures";
 
 const TOP = [
-  order("ORD-1004", "In Progress", { product: "CNC spindle housing", priorityScore: 94, priorityReason: "Overdue by 2 days, 20 units." }),
+  order("ORD-1004", "In Progress", { product: "CNC spindle housing", overdue: true, priorityScore: 94, priorityReason: "Overdue by 2 days, 20 units." }),
   order("ORD-1002", "Pending", { product: "Steel brackets (M8)", priorityScore: 88, priorityReason: "Due today, 500 units." }),
   order("ORD-1006", "Pending", { product: "Control panel enclosure", priorityScore: 55, priorityLevel: "Medium", priorityReason: "Due tomorrow, 60 units." }),
 ];
@@ -34,6 +34,8 @@ describe("TopPriorityPanel", () => {
     for (const part of ["94", "High", "ORD-1004", "CNC spindle housing", "In Progress", "Overdue by 2 days, 20 units."]) {
       expect(first).toContain(part);
     }
+    expect(cards[0]!.text()).toContain("Overdue");
+    expect(cards[1]!.text()).not.toContain("Overdue");
     expect(cards[2]!.text()).toContain("Medium");
     expect(cards[2]!.text()).toContain("Pending");
     wrapper.unmount();

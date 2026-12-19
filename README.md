@@ -146,8 +146,8 @@ Open orders receive a priority score from 0 to 100.
 
 | Part | Points |
 |---|---:|
-| Due date proximity | 60 |
-| Quantity | 40 |
+| Due date proximity | 80 |
+| Quantity | 20 |
 
 Levels:
 

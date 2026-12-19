@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { WAKING_MESSAGE, useOrdersStore } from "../stores/orders";
+import { formatDate } from "../lib/dates";
 import { useScreenState } from "../lib/useScreenState";
 
 const emit = defineEmits<{ "new-order": [] }>();
@@ -13,7 +14,14 @@ const noMatchText = computed(() => {
   const { filter } = orders.query;
   const subject = q.value ? `"${q.value}"` : "this filter";
   const among = filter !== "All" ? ` among ${filter.toLowerCase()} orders` : "";
-  return `Nothing matches ${subject}${among}.`;
+  const { from: dueFrom, to: dueTo } = orders.appliedRange;
+  let dates = "";
+  if (orders.rangeActive) {
+    if (dueFrom && dueTo) dates = ` due from ${formatDate(dueFrom, true)} to ${formatDate(dueTo, true)}`;
+    else if (dueFrom) dates = ` due on or after ${formatDate(dueFrom, true)}`;
+    else dates = ` due on or before ${formatDate(dueTo, true)}`;
+  }
+  return `Nothing matches ${subject}${among}${dates}.`;
 });
 const reassure = computed(() => orders.error !== WAKING_MESSAGE);
 </script>

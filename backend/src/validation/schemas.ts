@@ -15,7 +15,8 @@ const MSG = {
   page: "Use a whole number of 1 or more.",
   pageSize: "Use a whole number from 1 to 100.",
   q: "Use 100 characters or fewer.",
-  dueDate: "Pick a due date.",
+  rangeDate: "Use a real date written as YYYY-MM-DD.",
+  dueRange: "The From date must be on or before the To date.",
   email: "Enter a valid email address.",
   password: "Enter your password.",
 } as const;
@@ -51,8 +52,17 @@ export const updateStatusSchema = z.object({ status: statusSchema });
 
 const emptyToUndefined = (v: string): string | undefined => (v === "" ? undefined : v);
 
+/** An optional YYYY-MM-DD query value; an empty string means "not set". */
+const optionalDate = z
+  .string({ error: MSG.rangeDate })
+  .trim()
+  .transform(emptyToUndefined)
+  .refine((v) => v === undefined || isRealDate(v), { error: MSG.rangeDate })
+  .optional();
+
 /** List query. Query strings are strings, so numbers are coerced. */
-export const listQuerySchema = z.object({
+export const listQuerySchema = z
+  .object({
     page: z.coerce.number({ error: MSG.page }).int({ error: MSG.page }).min(1, { error: MSG.page }).default(1),
     pageSize: z.coerce
       .number({ error: MSG.pageSize })
@@ -69,7 +79,10 @@ export const listQuerySchema = z.object({
       .optional(),
     sort: z.enum(["priority", "due", "newest"], { error: MSG.sort }).default("priority"),
     dir: z.enum(["default", "reverse"], { error: MSG.dir }).default("default"),
-  });
+    dueFrom: optionalDate,
+    dueTo: optionalDate,
+  })
+  .refine((v) => !v.dueFrom || !v.dueTo || v.dueFrom <= v.dueTo, { error: MSG.dueRange, path: ["dueFrom"] });
 
 export const loginSchema = z.object({
   email: z.string({ error: MSG.email }).trim().pipe(z.email({ error: MSG.email })),

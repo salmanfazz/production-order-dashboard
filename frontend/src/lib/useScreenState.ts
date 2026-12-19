@@ -12,7 +12,7 @@ export function useScreenState() {
       total: orders.total,
       loading: orders.loading,
       countAll: orders.counts.all,
-      filtered: orders.query.filter !== "All" || orders.query.q.trim() !== "",
+      filtered: orders.query.filter !== "All" || orders.query.q.trim() !== "" || orders.rangeActive,
     }),
   );
 }

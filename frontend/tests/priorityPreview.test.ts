@@ -5,11 +5,11 @@ const TODAY = "2026-12-16";
 
 describe("previewPriority", () => {
   it.each([
-    [250, "2026-12-22", 63],
-    [500, "2026-12-17", 89],
-    [1200, "2026-12-30", 37],
-    [20, "2026-12-14", 76],
-    [60, "2026-12-18", 73],
+    [250, "2026-12-22", 61],
+    [500, "2026-12-17", 90],
+    [1200, "2026-12-30", 19],
+    [20, "2026-12-14", 88],
+    [60, "2026-12-18", 80],
   ])("gives the seed row (%i units, due %s) a score of %i", (quantity, due, score) => {
     expect(previewPriority(quantity, due, TODAY)?.score).toBe(score);
   });
@@ -20,12 +20,16 @@ describe("previewPriority", () => {
     expect(previewPriority(1200, "2026-12-30", TODAY)?.level).toBe("Low");
   });
 
-  it("scores 1 unit due today as 60, Medium", () => {
-    expect(previewPriority(1, TODAY, TODAY)).toMatchObject({ score: 60, level: "Medium" });
+  it("scores 1 unit due today as 80, High", () => {
+    expect(previewPriority(1, TODAY, TODAY)).toMatchObject({ score: 80, level: "High" });
   });
 
-  it("scores 2000 units due 14 days out as 40, Medium", () => {
-    expect(previewPriority(2000, "2026-12-30", TODAY)).toMatchObject({ score: 40, level: "Medium" });
+  it("scores 2000 units due 14 days out as 20, Low", () => {
+    expect(previewPriority(2000, "2026-12-30", TODAY)).toMatchObject({ score: 20, level: "Low" });
+  });
+
+  it("scores the most urgent and largest order as 100", () => {
+    expect(previewPriority(2000, "2026-12-01", TODAY)).toMatchObject({ score: 100, level: "High" });
   });
 
   it("gives overdue orders the full due-date points", () => {

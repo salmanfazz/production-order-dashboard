@@ -49,7 +49,7 @@ async function closeDetail(): Promise<void> {
 
 const range = computed(() => pageRange(orders.query.page, orders.query.pageSize, orders.total));
 const screen = useScreenState();
-const filtered = computed(() => orders.query.filter !== "All" || orders.query.q.trim() !== "");
+const filtered = computed(() => orders.query.filter !== "All" || orders.query.q.trim() !== "" || orders.rangeActive);
 
 onMounted(() => {
   void orders.fetch();

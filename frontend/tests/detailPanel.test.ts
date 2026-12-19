@@ -12,9 +12,9 @@ const ORD_1003 = order("ORD-1003", "Pending", {
   quantity: 1200,
   dueDate: "2026-12-30",
   daysUntilDue: 14,
-  priorityScore: 37,
+  priorityScore: 19,
   priorityLevel: "Low",
-  priorityBreakdown: { dueDate: 0, quantity: 37 },
+  priorityBreakdown: { dueDate: 0, quantity: 19 },
   priorityReason: "Due in 14 days, 1,200 units.",
 });
 const ORD_1005 = order("ORD-1005", "Completed", { product: "Brass fitting 1/2 in", quantity: 800 });
@@ -70,22 +70,44 @@ describe("OrderDetailPanel", () => {
     const text = wrapper!.text();
     expect(text).toContain("ORD-1003 Aluminium hinge");
     expect(text).toContain("Due date: due in 14 days");
-    expect(text).toContain("0 of 60");
+    expect(text).toContain("0 of 80");
     expect(text).toContain("Quantity: 1,200 units");
-    expect(text).toContain("37 of 40");
-    expect(wrapper!.get(".total-value").text()).toBe("37Low");
+    expect(text).toContain("19 of 20");
+    expect(wrapper!.get(".total-value").text()).toBe("19Low");
+  });
+
+  it("shows the short reason, and an Overdue badge only for an overdue order", async () => {
+    await open("ORD-1003", [ORD_1003]);
+    expect(wrapper!.get(".reason").text()).toBe("Due in 14 days, 1,200 units.");
+    expect(wrapper!.find(".overdue").exists()).toBe(false);
+    wrapper!.unmount();
+    const late = order("ORD-1004", "In Progress", {
+      quantity: 500,
+      dueDate: "2026-12-14",
+      daysUntilDue: -2,
+      overdue: true,
+      priorityScore: 96,
+      priorityLevel: "High",
+      priorityBreakdown: { dueDate: 80, quantity: 16 },
+      priorityReason: "Overdue by 2 days, 500 units.",
+    });
+    await open("ORD-1004", [late]);
+    expect(wrapper!.get(".reason").text()).toBe("OverdueOverdue by 2 days, 500 units.");
+    expect(wrapper!.get(".overdue").text()).toBe("Overdue");
+    expect(wrapper!.text()).toContain("80 of 80");
+    expect(wrapper!.text()).toContain("16 of 20");
   });
 
   it("sizes the bars from the points", async () => {
     await open("ORD-1003", [ORD_1003]);
     expect(wrapper!.get(".fill.due").attributes("style")).toContain("width: 0%");
-    expect(wrapper!.get(".fill.qty").attributes("style")).toContain("width: 93%");
+    expect(wrapper!.get(".fill.qty").attributes("style")).toContain("width: 95%");
   });
 
   it("says a Completed order has no score", async () => {
     await open("ORD-1005", [ORD_1005], []);
     expect(wrapper!.text()).toContain("This order is completed, so it has no priority score.");
-    expect(wrapper!.text()).not.toContain("of 60");
+    expect(wrapper!.text()).not.toContain("of 80");
   });
 
   it("lists history newest first with the actor, even if the server sends it oldest first", async () => {
@@ -104,7 +126,7 @@ describe("OrderDetailPanel", () => {
     await open("ORD-1999");
     expect(wrapper!.get("#act-h").text()).toBe("ORD-1999");
     expect(wrapper!.findAll("ol li")).toHaveLength(2);
-    expect(wrapper!.text()).not.toContain("of 60");
+    expect(wrapper!.text()).not.toContain("of 80");
   });
 
   it("moves focus to the heading when an order is selected", async () => {

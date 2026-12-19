@@ -2,7 +2,7 @@ import { flushPromises, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import OrdersToolbar from "../src/components/OrdersToolbar.vue";
-import { setOrdersApi, useOrdersStore } from "../src/stores/orders";
+import { RANGE_MESSAGE, setOrdersApi, useOrdersStore } from "../src/stores/orders";
 import { asApi, fakeClient, order } from "./fixtures";
 
 let client: ReturnType<typeof fakeClient>;
@@ -93,3 +93,87 @@ describe("OrdersToolbar", () => {
   });
 });
 
+describe("OrdersToolbar due-date range", () => {
+  it("has labelled From and To date pickers and a Clear range button that starts disabled", async () => {
+    const { wrapper } = await mountToolbar();
+    expect(wrapper.get("label[for=f-due-from]").text()).toBe("Due from");
+    expect(wrapper.get("label[for=f-due-to]").text()).toBe("Due to");
+    expect(wrapper.get("#f-due-from").attributes("type")).toBe("date");
+    expect(wrapper.get("#f-due-to").attributes("type")).toBe("date");
+    expect(button(wrapper, "Clear range").attributes("disabled")).toBeDefined();
+    wrapper.unmount();
+  });
+
+  it("filters once, 300 ms after a date is picked, together with the other filters", async () => {
+    const { wrapper, store } = await mountToolbar();
+    await store.setFilter("Pending");
+    client.get.mockClear();
+    await wrapper.get("#f-due-from").setValue("2026-12-10");
+    await wrapper.get("#f-due-to").setValue("2026-12-20");
+    await vi.advanceTimersByTimeAsync(299);
+    expect(client.get).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(client.get).toHaveBeenCalledTimes(1);
+    expect(client.get).toHaveBeenCalledWith(
+      "/api/orders",
+      expect.objectContaining({ status: "Pending", dueFrom: "2026-12-10", dueTo: "2026-12-20" }),
+    );
+    expect(button(wrapper, "Clear range").attributes("disabled")).toBeUndefined();
+    wrapper.unmount();
+  });
+
+  it("shows a clear message and sends nothing when From is after To, then recovers", async () => {
+    const { wrapper, store } = await mountToolbar();
+    await wrapper.get("#f-due-from").setValue("2026-12-20");
+    await wrapper.get("#f-due-to").setValue("2026-12-10");
+    await vi.advanceTimersByTimeAsync(300);
+    expect(client.get).not.toHaveBeenCalled();
+    expect(wrapper.get("[role=alert]").text()).toBe(RANGE_MESSAGE);
+    expect(wrapper.get("#f-due-from").attributes("aria-invalid")).toBe("true");
+    expect(wrapper.get("#f-due-from").attributes("aria-describedby")).toBe("f-range-error");
+    expect(store.error).toBeNull();
+    await wrapper.get("#f-due-from").setValue("2026-12-05");
+    await vi.advanceTimersByTimeAsync(300);
+    expect(wrapper.find("[role=alert]").exists()).toBe(false);
+    expect(client.get).toHaveBeenCalledWith("/api/orders", expect.objectContaining({ dueFrom: "2026-12-05", dueTo: "2026-12-10" }));
+    wrapper.unmount();
+  });
+
+  it("Clear range empties both pickers, removes the message and refetches without dates", async () => {
+    const { wrapper, store } = await mountToolbar();
+    await wrapper.get("#f-due-from").setValue("2026-12-10");
+    await wrapper.get("#f-due-to").setValue("2026-12-20");
+    await vi.advanceTimersByTimeAsync(300);
+    await wrapper.get("#f-due-from").setValue("2026-12-25");
+    await vi.advanceTimersByTimeAsync(300);
+    expect(wrapper.find("[role=alert]").exists()).toBe(true);
+    client.get.mockClear();
+    await button(wrapper, "Clear range").trigger("click");
+    await flushPromises();
+    expect((wrapper.get("#f-due-from").element as HTMLInputElement).value).toBe("");
+    expect((wrapper.get("#f-due-to").element as HTMLInputElement).value).toBe("");
+    expect(wrapper.find("[role=alert]").exists()).toBe(false);
+    expect(store.query).toMatchObject({ dueFrom: "", dueTo: "" });
+    expect(client.get).toHaveBeenCalledTimes(1);
+    expect(client.get.mock.calls[0]![1]).not.toHaveProperty("dueFrom");
+    wrapper.unmount();
+  });
+
+  it("empties the pickers when the store clears the range itself", async () => {
+    const { wrapper, store } = await mountToolbar();
+    await wrapper.get("#f-due-from").setValue("2026-12-10");
+    await vi.advanceTimersByTimeAsync(300);
+    await store.clearFilters();
+    await flushPromises();
+    expect((wrapper.get("#f-due-from").element as HTMLInputElement).value).toBe("");
+    wrapper.unmount();
+  });
+
+  it("does not filter after unmount", async () => {
+    const { wrapper } = await mountToolbar();
+    await wrapper.get("#f-due-from").setValue("2026-12-10");
+    wrapper.unmount();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(client.get).not.toHaveBeenCalled();
+  });
+});

@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref, watch } from "vue";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
 import type { SortKey, StatusFilter } from "../stores/orders";
 import { useOrdersStore } from "../stores/orders";
 
 const SEARCH_DELAY_MS = 300;
+const RANGE_DELAY_MS = 300;
 
 const orders = useOrdersStore();
 
@@ -37,6 +38,41 @@ watch(
   },
 );
 
+// The two date pickers. A change waits 300 ms (typing a year passes through several dates), then asks the store once.
+const dueFrom = ref(orders.query.dueFrom);
+const dueTo = ref(orders.query.dueTo);
+let rangeTimer: ReturnType<typeof setTimeout> | undefined;
+
+watch([dueFrom, dueTo], () => {
+  clearTimeout(rangeTimer);
+  rangeTimer = setTimeout(() => {
+    rangeTimer = undefined;
+    void orders.setDueRange(dueFrom.value, dueTo.value);
+  }, RANGE_DELAY_MS);
+});
+
+// The store can reset the range itself (Clear filters, or after an order is created).
+watch(
+  () => [orders.query.dueFrom, orders.query.dueTo] as const,
+  ([from, to]) => {
+    if (from === dueFrom.value && to === dueTo.value) return;
+    clearTimeout(rangeTimer);
+    rangeTimer = undefined;
+    dueFrom.value = from;
+    dueTo.value = to;
+  },
+);
+
+const rangeSet = computed(() => dueFrom.value !== "" || dueTo.value !== "");
+
+function clearRange(): void {
+  clearTimeout(rangeTimer);
+  rangeTimer = undefined;
+  dueFrom.value = "";
+  dueTo.value = "";
+  void orders.clearDueRange();
+}
+
 function clearSearch(): void {
   search.value = "";
 }
@@ -52,7 +88,10 @@ function sortLabel(key: SortKey, label: string): string {
   return orders.query.reverse ? `${label} ↑` : `${label} ↓`;
 }
 
-onBeforeUnmount(() => clearTimeout(timer));
+onBeforeUnmount(() => {
+  clearTimeout(timer);
+  clearTimeout(rangeTimer);
+});
 </script>
 
 <template>
@@ -75,6 +114,14 @@ onBeforeUnmount(() => clearTimeout(timer));
           <span class="sort-title">Sort by</span>
           <button v-for="srt in sorts" :key="srt.key" type="button" class="chip" :class="{ on: orders.query.sort === srt.key }" :aria-pressed="orders.query.sort === srt.key" @click="orders.setSort(srt.key)">{{ sortLabel(srt.key, srt.label) }}</button>
         </div>
+        <div class="range">
+          <span class="range-title">Due date</span>
+          <div class="range-fields">
+            <div class="field"><label for="f-due-from">Due from</label><input id="f-due-from" v-model="dueFrom" type="date" :aria-invalid="orders.rangeError !== null" :aria-describedby="orders.rangeError ? 'f-range-error' : undefined" /></div>
+            <div class="field"><label for="f-due-to">Due to</label><input id="f-due-to" v-model="dueTo" type="date" :aria-invalid="orders.rangeError !== null" /></div>
+            <button type="button" class="chip" :disabled="!rangeSet" @click="clearRange">Clear range</button>
+          </div>
+        </div>
         <div class="search">
         <label for="f-search">Search by ID or product</label>
         <input
@@ -87,6 +134,7 @@ onBeforeUnmount(() => clearTimeout(timer));
         />
       </div>
     </div>
+    <p v-if="orders.rangeError" id="f-range-error" class="range-error" role="alert">{{ orders.rangeError }}</p>
   </div>
 </template>
 

@@ -133,7 +133,7 @@ describe("NewOrderDialog", () => {
     await wrapper.get("#f-qty").setValue("500");
     expect(preview()).not.toContain("Priority if created now");
     await wrapper.get("#f-due").setValue("2026-12-17");
-    expect(preview()).toBe("Priority if created now: 89 (High). Due tomorrow, 500 units.");
+    expect(preview()).toBe("Priority if created now: 90 (High). Due tomorrow, 500 units.");
     await wrapper.get("#f-due").setValue("2026-12-10");
     expect(preview()).toBe("Pick a due date of today or later to see the priority this order would get.");
     await wrapper.get("#f-due").setValue("2026-12-17");

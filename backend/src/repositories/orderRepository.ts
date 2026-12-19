@@ -4,6 +4,9 @@ import type { Counts, Order, Status } from "../domain/types";
 export interface OrderFilter {
   status?: Status | "open";
   q?: string;
+  /** Inclusive due-date range, YYYY-MM-DD. Either end may be left out. */
+  dueFrom?: string;
+  dueTo?: string;
 }
 
 const COLUMNS = `id, product_name AS product, quantity, status, due_date AS "dueDate",
@@ -29,6 +32,14 @@ function where(f: OrderFilter, base?: string): { sql: string; params: unknown[] 
     params.push(`%${escapeLike(q)}%`);
     const n = params.length;
     conditions.push(`(('ORD-' || id::text) ILIKE $${n} ESCAPE '\\' OR product_name ILIKE $${n} ESCAPE '\\')`);
+  }
+  if (f.dueFrom) {
+    params.push(f.dueFrom);
+    conditions.push(`due_date >= $${params.length}`);
+  }
+  if (f.dueTo) {
+    params.push(f.dueTo);
+    conditions.push(`due_date <= $${params.length}`);
   }
   return { sql: conditions.length ? `WHERE ${conditions.join(" AND ")}` : "", params };
 }

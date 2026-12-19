@@ -6,6 +6,7 @@ import { scrollBehavior } from "../lib/motion";
 import { PRIORITY } from "../lib/priorityPreview";
 import { useOrdersStore } from "../stores/orders";
 import LevelPill from "./LevelPill.vue";
+import OverdueBadge from "./OverdueBadge.vue";
 
 const emit = defineEmits<{ close: [] }>();
 
@@ -31,6 +32,8 @@ const breakdown = computed(() => {
     quantityPoints: o.priorityBreakdown.quantity,
     score: o.priorityScore,
     level: o.priorityLevel,
+    overdue: o.overdue,
+    reason: o.priorityReason,
   };
 });
 
@@ -76,6 +79,10 @@ watch(
       <div class="score-col">
         <h3>Priority score</h3>
         <div v-if="breakdown" class="breakdown">
+          <p v-if="breakdown.reason" class="reason">
+            <OverdueBadge v-if="breakdown.overdue" />
+            <span>{{ breakdown.reason }}</span>
+          </p>
           <div class="part">
             <div class="part-line">
               <span>{{ breakdown.dueText }}</span>
@@ -199,6 +206,16 @@ h3 {
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+
+.reason {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  font-size: 14px;
+  font-weight: 500;
 }
 
 .part {

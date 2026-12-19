@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../src/api/client";
 import type { ApiClient, QueryParams } from "../src/api/client";
 import type { Counts, ListResponse, OrderDto, OrderEvent, Status } from "../src/api/types";
-import { setOrdersApi, useOrdersStore } from "../src/stores/orders";
+import { RANGE_MESSAGE, setOrdersApi, useOrdersStore } from "../src/stores/orders";
 
 function order(id: string, status: Status = "Pending", extra: Partial<OrderDto> = {}): OrderDto {
   return {
@@ -73,7 +73,7 @@ afterEach(() => {
 describe("defaults", () => {
   it("starts on priority sort, filter All, page 1 of 20", () => {
     const s = useOrdersStore();
-    expect(s.query).toEqual({ page: 1, pageSize: 20, filter: "All", q: "", sort: "priority", reverse: false });
+    expect(s.query).toEqual({ page: 1, pageSize: 20, filter: "All", q: "", sort: "priority", reverse: false, dueFrom: "", dueTo: "" });
     expect(s.items).toEqual([]);
     expect(s.notice).toBeNull();
     expect(s.error).toBeNull();
@@ -286,6 +286,125 @@ describe("fetchTop", () => {
     client.get.mockRejectedValue(new ApiError(500, "boom"));
     await s.fetchTop();
     expect(s.top.map((o) => o.id)).toEqual(["ORD-1001"]);
+  });
+});
+
+describe("due-date range", () => {
+  it("sends dueFrom and dueTo with the other filters and goes back to page 1", async () => {
+    answerLists(client, []);
+    const s = useOrdersStore();
+    await s.setFilter("Pending");
+    await s.setSearch("hinge");
+    await s.setSort("due");
+    s.query.page = 3;
+    client.get.mockClear();
+    await s.setDueRange("2026-12-10", "2026-12-20");
+    expect(s.query.page).toBe(1);
+    expect(client.get).toHaveBeenCalledTimes(1);
+    expect(client.get).toHaveBeenCalledWith("/api/orders", {
+      page: 1,
+      pageSize: 20,
+      sort: "due",
+      status: "Pending",
+      q: "hinge",
+      dueFrom: "2026-12-10",
+      dueTo: "2026-12-20",
+    });
+    expect(s.rangeActive).toBe(true);
+    expect(s.rangeError).toBeNull();
+  });
+
+  it("accepts one end alone and the same day for both ends", async () => {
+    answerLists(client, []);
+    const s = useOrdersStore();
+    await s.setDueRange("2026-12-10", "");
+    expect(client.get).toHaveBeenLastCalledWith("/api/orders", { page: 1, pageSize: 20, sort: "priority", dueFrom: "2026-12-10" });
+    await s.setDueRange("", "2026-12-20");
+    expect(client.get).toHaveBeenLastCalledWith("/api/orders", { page: 1, pageSize: 20, sort: "priority", dueTo: "2026-12-20" });
+    await s.setDueRange("2026-12-15", "2026-12-15");
+    expect(s.rangeError).toBeNull();
+  });
+
+  it("keeps the list and shows a message when From is after To, without asking the server", async () => {
+    answerLists(client, [order("ORD-1001")]);
+    const s = useOrdersStore();
+    await s.fetch();
+    client.get.mockClear();
+    await s.setDueRange("2026-12-20", "2026-12-10");
+    expect(client.get).not.toHaveBeenCalled();
+    expect(s.rangeError).toBe(RANGE_MESSAGE);
+    expect(s.items.map((o) => o.id)).toEqual(["ORD-1001"]);
+    expect(s.error).toBeNull();
+    expect(s.query).toMatchObject({ dueFrom: "2026-12-20", dueTo: "2026-12-10" });
+    expect(s.rangeActive).toBe(false);
+  });
+
+  it("does not send the invalid range when something else changes, and fetches once the range is fixed", async () => {
+    answerLists(client, []);
+    const s = useOrdersStore();
+    await s.setDueRange("2026-12-10", "2026-12-20");
+    await s.setDueRange("2026-12-25", "2026-12-20");
+    client.get.mockClear();
+    await s.setFilter("Pending");
+    expect(client.get).toHaveBeenCalledWith("/api/orders", {
+      page: 1,
+      pageSize: 20,
+      sort: "priority",
+      status: "Pending",
+      dueFrom: "2026-12-10",
+      dueTo: "2026-12-20",
+    });
+    client.get.mockClear();
+    await s.setDueRange("2026-12-15", "2026-12-20");
+    expect(s.rangeError).toBeNull();
+    expect(client.get).toHaveBeenCalledTimes(1);
+    expect(client.get).toHaveBeenCalledWith("/api/orders", expect.objectContaining({ dueFrom: "2026-12-15", dueTo: "2026-12-20" }));
+  });
+
+  it("does not refetch when the valid range has not changed", async () => {
+    answerLists(client, []);
+    const s = useOrdersStore();
+    await s.setDueRange("2026-12-10", "2026-12-20");
+    client.get.mockClear();
+    await s.setDueRange("2026-12-10", "2026-12-20");
+    expect(client.get).not.toHaveBeenCalled();
+  });
+
+  it("treats a value that is not a real date as not set", async () => {
+    answerLists(client, []);
+    const s = useOrdersStore();
+    await s.setDueRange("2026-02-30", "garbage");
+    expect(s.query).toMatchObject({ dueFrom: "", dueTo: "" });
+    expect(s.rangeActive).toBe(false);
+  });
+
+  it("clearDueRange empties both ends, clears the message and refetches once", async () => {
+    answerLists(client, []);
+    const s = useOrdersStore();
+    await s.setDueRange("2026-12-10", "2026-12-20");
+    await s.setDueRange("2026-12-25", "2026-12-20");
+    client.get.mockClear();
+    await s.clearDueRange();
+    expect(s.query).toMatchObject({ dueFrom: "", dueTo: "" });
+    expect(s.rangeError).toBeNull();
+    expect(s.rangeActive).toBe(false);
+    expect(client.get).toHaveBeenCalledTimes(1);
+    expect(client.get).toHaveBeenCalledWith("/api/orders", { page: 1, pageSize: 20, sort: "priority" });
+  });
+
+  it("clearFilters and reset also clear the range", async () => {
+    answerLists(client, []);
+    const s = useOrdersStore();
+    await s.setDueRange("2026-12-10", "2026-12-20");
+    client.get.mockClear();
+    await s.clearFilters();
+    expect(client.get).toHaveBeenCalledTimes(1);
+    expect(client.get).toHaveBeenCalledWith("/api/orders", { page: 1, pageSize: 20, sort: "priority" });
+    expect(s.rangeActive).toBe(false);
+    await s.setDueRange("2026-12-10", "2026-12-20");
+    s.reset();
+    expect(s.query).toMatchObject({ dueFrom: "", dueTo: "" });
+    expect(s.rangeActive).toBe(false);
   });
 });
 
@@ -663,7 +782,7 @@ describe("reset", () => {
 
     s.reset();
 
-    expect(s.query).toEqual({ page: 1, pageSize: 20, filter: "All", q: "", sort: "priority", reverse: false });
+    expect(s.query).toEqual({ page: 1, pageSize: 20, filter: "All", q: "", sort: "priority", reverse: false, dueFrom: "", dueTo: "" });
     expect(s.items).toEqual([]);
     expect(s.top).toEqual([]);
     expect(s.total).toBe(0);

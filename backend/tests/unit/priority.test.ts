@@ -11,11 +11,11 @@ function score(quantity: number, dueDate: string, status: Status = "Pending") {
 
 describe("RuleBasedScorer", () => {
   const rows: Array<[number, string, number, number, number, string]> = [
-    [250, "2026-12-22", 34, 29, 63, "Medium"],
-    [500, "2026-12-17", 56, 33, 89, "High"],
-    [1200, "2026-12-30", 0, 37, 37, "Low"],
-    [20, "2026-12-14", 60, 16, 76, "High"],
-    [60, "2026-12-18", 51, 22, 73, "High"],
+    [250, "2026-12-22", 46, 15, 61, "Medium"],
+    [500, "2026-12-17", 74, 16, 90, "High"],
+    [1200, "2026-12-30", 0, 19, 19, "Low"],
+    [20, "2026-12-14", 80, 8, 88, "High"],
+    [60, "2026-12-18", 69, 11, 80, "High"],
   ];
 
   it.each(rows)("qty %i due %s gives %i + %i = %i (%s)", (qty, due, dueP, qtyP, total, level) => {
@@ -26,10 +26,19 @@ describe("RuleBasedScorer", () => {
     expect(r!.level).toBe(level);
   });
 
-  it("scores 1 unit due today as 60 Medium", () => {
+  it("scores 1 unit due today as 80 High (all the due-date points, none for quantity)", () => {
     const r = score(1, "2026-12-16")!;
-    expect(r.score).toBe(60);
-    expect(r.level).toBe("Medium");
+    expect(r.breakdown).toEqual({ dueDate: 80, quantity: 0 });
+    expect(r.score).toBe(80);
+    expect(r.level).toBe("High");
+  });
+
+  it("starts an overdue order at 80 whatever its quantity", () => {
+    const r = score(1, "2026-12-01")!;
+    expect(r.breakdown.dueDate).toBe(80);
+    expect(r.score).toBeGreaterThanOrEqual(80);
+    expect(r.overdue).toBe(true);
+    expect(r.reason).toBe("Overdue by 15 days, 1 unit.");
   });
 
   it("scores 1 unit due far out as 0 Low", () => {
@@ -38,14 +47,16 @@ describe("RuleBasedScorer", () => {
     expect(r.level).toBe("Low");
   });
 
-  it("scores 2000 units due at the horizon as 40 Medium", () => {
+  it("scores 2000 units due at the horizon as 20 Low (the quantity points alone)", () => {
     const r = score(2000, "2026-12-30")!;
-    expect(r.score).toBe(40);
-    expect(r.level).toBe("Medium");
+    expect(r.breakdown).toEqual({ dueDate: 0, quantity: 20 });
+    expect(r.score).toBe(20);
+    expect(r.level).toBe("Low");
   });
 
-  it("caps a huge quantity overdue at 100 High", () => {
+  it("caps a huge quantity overdue at 100 High (80 due-date + 20 quantity)", () => {
     const r = score(1_000_000, "2026-12-01")!;
+    expect(r.breakdown).toEqual({ dueDate: 80, quantity: 20 });
     expect(r.score).toBe(100);
     expect(r.level).toBe("High");
   });

@@ -128,6 +128,8 @@ export function createOrderService(deps: OrderServiceDeps) {
       const filter: OrderFilter = {};
       if (q.status) filter.status = q.status;
       if (q.q) filter.q = q.q;
+      if (q.dueFrom) filter.dueFrom = q.dueFrom;
+      if (q.dueTo) filter.dueTo = q.dueTo;
 
       let paged: { rows: Order[]; total: number };
       if (q.sort === "priority") {

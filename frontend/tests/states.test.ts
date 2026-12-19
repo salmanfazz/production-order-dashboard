@@ -51,6 +51,19 @@ describe("StatePanels", () => {
     expect(w.get("button").text()).toBe("Clear filters");
   });
 
+  it("names the due-date range in the no-match text and clears it with Clear filters", async () => {
+    vi.spyOn(store, "clearFilters").mockResolvedValue();
+    store.counts.all = 6;
+    store.appliedRange = { from: "2026-12-10", to: "2026-12-20" };
+    const w = mountPanels();
+    expect(w.text()).toContain("Nothing matches this filter due from Thu 10 Dec 2026 to Sun 20 Dec 2026.");
+    store.appliedRange = { from: "", to: "2026-12-20" };
+    await w.vm.$nextTick();
+    expect(w.text()).toContain("due on or before Sun 20 Dec 2026.");
+    await w.get("button").trigger("click");
+    expect(store.clearFilters).toHaveBeenCalled();
+  });
+
   it("shows the error panel as an alert with Try again, which refetches", async () => {
     store.error = "Something went wrong.";
     const w = mountPanels();

@@ -73,11 +73,11 @@ describe("POST /api/orders", () => {
       quantity: 100,
       status: "Pending",
       dueDate: "2026-12-20",
-      priorityScore: 67,
+      priorityScore: 69,
       priorityLevel: "Medium",
       overdue: false,
       daysUntilDue: 4,
-      priorityBreakdown: { dueDate: 43, quantity: 24 },
+      priorityBreakdown: { dueDate: 57, quantity: 12 },
       priorityReason: "Due in 4 days, 100 units.",
     });
 

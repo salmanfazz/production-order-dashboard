@@ -66,11 +66,11 @@ describe("GET /api/orders", () => {
       quantity: 500,
       status: "Pending",
       dueDate: "2026-12-17",
-      priorityScore: 89,
+      priorityScore: 90,
       priorityLevel: "High",
       overdue: false,
       daysUntilDue: 1,
-      priorityBreakdown: { dueDate: 56, quantity: 33 },
+      priorityBreakdown: { dueDate: 74, quantity: 16 },
       priorityReason: "Due tomorrow, 500 units.",
     });
     expect(data.items[1]).toMatchObject({ id: "ORD-1004", overdue: true, daysUntilDue: -2 });
@@ -156,4 +156,60 @@ describe("GET /api/orders", () => {
     expect((await get("?sort=size")).status).toBe(400);
   });
 
+  describe("due-date range", () => {
+    // Seed due dates: 1005 12-12 (Completed), 1004 12-14, 1002 12-17, 1006 12-18, 1001 12-22, 1003 12-30.
+    it("keeps orders due from the From date to the To date, both ends included", async () => {
+      expect(ids(await get("?dueFrom=2026-12-17&dueTo=2026-12-22&sort=due"))).toEqual(orders(1002, 1006, 1001));
+      expect(ids(await get("?dueFrom=2026-12-17&dueTo=2026-12-17"))).toEqual(orders(1002));
+    });
+
+    it("accepts a From date alone or a To date alone", async () => {
+      expect(ids(await get("?dueFrom=2026-12-22&sort=due"))).toEqual(orders(1001, 1003));
+      expect(ids(await get("?dueTo=2026-12-14&sort=due"))).toEqual(orders(1005, 1004));
+    });
+
+    it("works with priority sort, including the Completed orders that follow the open ones", async () => {
+      expect(ids(await get("?dueFrom=2026-12-12&dueTo=2026-12-18"))).toEqual(orders(1002, 1004, 1006, 1005));
+      const reversed = await get("?dueFrom=2026-12-12&dueTo=2026-12-18&dir=reverse");
+      expect(ids(reversed)).toEqual(orders(1005, 1006, 1004, 1002));
+      expect(reversed.body.data.total).toBe(4);
+    });
+
+    it("works together with status, search, sort and paging", async () => {
+      expect(ids(await get("?dueFrom=2026-12-14&dueTo=2026-12-22&status=Pending&sort=due"))).toEqual(orders(1002, 1006));
+      expect(ids(await get("?dueFrom=2026-12-14&dueTo=2026-12-22&status=Completed"))).toEqual([]);
+      expect(ids(await get("?dueFrom=2026-12-12&dueTo=2026-12-18&status=Completed"))).toEqual(orders(1005));
+      expect(ids(await get("?dueFrom=2026-12-14&dueTo=2026-12-22&q=ORD-1001"))).toEqual(orders(1001));
+      expect(ids(await get("?dueFrom=2026-12-14&dueTo=2026-12-22&q=hinge"))).toEqual([]);
+      const page2 = await get("?dueFrom=2026-12-12&dueTo=2026-12-22&sort=due&pageSize=2&page=2");
+      expect(ids(page2)).toEqual(orders(1002, 1006));
+      expect(page2.body.data.total).toBe(5);
+      expect(ids(await get("?dueFrom=2026-12-12&dueTo=2026-12-22&pageSize=3&page=2"))).toEqual(orders(1001, 1005));
+    });
+
+    it("leaves the status counts alone, as it does for status and search", async () => {
+      const res = await get("?dueFrom=2026-12-29");
+      expect(ids(res)).toEqual(orders(1003));
+      expect(res.body.data.counts).toEqual({ all: 6, Pending: 3, "In Progress": 2, Completed: 1 });
+    });
+
+    it("treats an empty From or To as not set", async () => {
+      expect((await get("?dueFrom=&dueTo=")).body.data.total).toBe(6);
+    });
+
+    it("answers a From date after the To date with a clear 400, not a list", async () => {
+      const res = await get("?dueFrom=2026-12-20&dueTo=2026-12-10");
+      expect(res.status).toBe(400);
+      expect(res.body.info).toBe("The From date must be on or before the To date.");
+      expect(res.body.data).toBeNull();
+    });
+
+    it("rejects dates that are not real calendar dates", async () => {
+      for (const q of ["?dueFrom=2026-02-30", "?dueTo=soon", "?dueFrom=17/12/2026"]) {
+        const res = await get(q);
+        expect(res.status).toBe(400);
+        expect(res.body.info).toBe("Use a real date written as YYYY-MM-DD.");
+      }
+    });
   });
+});

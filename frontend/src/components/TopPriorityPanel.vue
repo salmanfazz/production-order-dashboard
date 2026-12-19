@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useOrdersStore } from "../stores/orders";
 import { dueWord } from "../lib/dates";
+import OverdueBadge from "./OverdueBadge.vue";
 import StatusPill from "./StatusPill.vue";
 
 const emit = defineEmits<{ info: [] }>();
@@ -32,6 +33,7 @@ const orders = useOrdersStore();
           <span class="id">{{ o.id }}</span>
           <strong class="product">{{ o.product }}</strong>
           <StatusPill :status="o.status" />
+          <OverdueBadge v-if="o.overdue" />
         </div>
         <div class="reason">{{ o.priorityReason ?? dueWord(o.daysUntilDue) }}</div>
       </div>

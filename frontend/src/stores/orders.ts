@@ -1,8 +1,9 @@
 import { defineStore } from "pinia";
-import { ref } from "vue";
+import { computed, ref } from "vue";
 import { api as sharedApi } from "../api";
 import { ApiError } from "../api/client";
 import type { ApiClient, QueryParams } from "../api/client";
+import { isRealDate } from "../lib/dates";
 import type { Counts, HistoryResponse, ListResponse, OrderDto, OrderEvent, Status } from "../api/types";
 
 export type SortKey = "priority" | "due" | "newest";
@@ -15,6 +16,9 @@ export interface OrdersQuery {
   q: string;
   sort: SortKey;
   reverse: boolean;
+  /** The due-date range the pickers show (YYYY-MM-DD, or "" for not set). Applied to the list only while it is valid. */
+  dueFrom: string;
+  dueTo: string;
 }
 
 export interface Notice {
@@ -56,6 +60,14 @@ export const WAKING_MESSAGE = "The server is waking up or unreachable.";
 
 const INCOMPLETE_MESSAGE = "The server returned an incomplete list.";
 
+/** Shown under the date pickers when the From date is after the To date. */
+export const RANGE_MESSAGE = "The From date must be on or before the To date. The list still shows the last valid range.";
+
+/** A picker value the server would accept: a real YYYY-MM-DD date, otherwise "not set". */
+function cleanDate(value: string): string {
+  return isRealDate(value) ? value : "";
+}
+
 /** The reason part of a failed status change, as one sentence with a single full stop. */
 function reasonOf(error: unknown): string {
   const raw = error instanceof ApiError && error.code === 0 ? "The server did not respond." : messageOf(error);
@@ -63,7 +75,19 @@ function reasonOf(error: unknown): string {
 }
 
 export const useOrdersStore = defineStore("orders", () => {
-  const query = ref<OrdersQuery>({ page: 1, pageSize: PAGE_SIZE, filter: "All", q: "", sort: "priority", reverse: false });
+  const query = ref<OrdersQuery>({
+    page: 1,
+    pageSize: PAGE_SIZE,
+    filter: "All",
+    q: "",
+    sort: "priority",
+    reverse: false,
+    dueFrom: "",
+    dueTo: "",
+  });
+  // The range the list was last loaded with. It only changes to a valid range, so an invalid one never reaches the server.
+  const applied = ref({ from: "", to: "" });
+  const rangeError = ref<string | null>(null);
   const items = ref<OrderDto[]>([]);
   const total = ref(0);
   const counts = ref<Counts>({ ...EMPTY_COUNTS });
@@ -76,6 +100,8 @@ export const useOrdersStore = defineStore("orders", () => {
   const historyLoading = ref(false);
   const notice = ref<Notice | null>(null);
   const revealId = ref<string | null>(null);
+  /** True while a valid due-date range is narrowing the list. */
+  const rangeActive = computed(() => applied.value.from !== "" || applied.value.to !== "");
 
   // Newest-request-wins counters: a slower, older response is ignored.
   let listSeq = 0;
@@ -126,6 +152,8 @@ export const useOrdersStore = defineStore("orders", () => {
     const text = q.trim();
     if (text) params.q = text;
     if (reverse) params.dir = "reverse";
+    if (applied.value.from) params.dueFrom = applied.value.from;
+    if (applied.value.to) params.dueTo = applied.value.to;
     return params;
   }
 
@@ -192,10 +220,43 @@ export const useOrdersStore = defineStore("orders", () => {
     await fetch();
   }
 
-  /** Back to All and no search, on page 1, with a single refetch. Always refetches, even if nothing was active. */
+  /**
+   * Sets the due-date range from the two pickers. A From date after the To date is not sent: the message is
+   * set, the pickers keep what was typed and the list stays as it was, so nothing breaks. Fixing either date refetches.
+   */
+  async function setDueRange(from: string, to: string): Promise<void> {
+    const f = cleanDate(from);
+    const t = cleanDate(to);
+    query.value.dueFrom = f;
+    query.value.dueTo = t;
+    if (f && t && f > t) {
+      rangeError.value = RANGE_MESSAGE;
+      return;
+    }
+    rangeError.value = null;
+    if (f === applied.value.from && t === applied.value.to) return;
+    applied.value = { from: f, to: t };
+    query.value.page = 1;
+    revealId.value = null;
+    await fetch();
+  }
+
+  async function clearDueRange(): Promise<void> {
+    await setDueRange("", "");
+  }
+
+  function resetDueRange(): void {
+    query.value.dueFrom = "";
+    query.value.dueTo = "";
+    applied.value = { from: "", to: "" };
+    rangeError.value = null;
+  }
+
+  /** Back to All, no search and no date range, on page 1, with a single refetch. Always refetches, even if nothing was active. */
   async function clearFilters(): Promise<void> {
     query.value.filter = "All";
     query.value.q = "";
+    resetDueRange();
     query.value.page = 1;
     revealId.value = null;
     await fetch();
@@ -268,6 +329,7 @@ export const useOrdersStore = defineStore("orders", () => {
     const startedIn = generation;
     const created = await client().post<OrderDto>("/api/orders", input);
     if (startedIn !== generation) return;
+    resetDueRange();
     query.value = { ...query.value, page: 1, filter: "All", q: "", sort: "newest", reverse: false };
     revealId.value = created.id;
     setNotice({ kind: "ok", text: `${created.id} was created.` });
@@ -310,7 +372,9 @@ export const useOrdersStore = defineStore("orders", () => {
     noticeTimer = undefined;
     pending.clear();
     loadedOnce = false;
-    query.value = { page: 1, pageSize: PAGE_SIZE, filter: "All", q: "", sort: "priority", reverse: false };
+    query.value = { page: 1, pageSize: PAGE_SIZE, filter: "All", q: "", sort: "priority", reverse: false, dueFrom: "", dueTo: "" };
+    applied.value = { from: "", to: "" };
+    rangeError.value = null;
     items.value = [];
     total.value = 0;
     counts.value = { ...EMPTY_COUNTS };
@@ -339,10 +403,15 @@ export const useOrdersStore = defineStore("orders", () => {
     historyLoading,
     notice,
     revealId,
+    rangeError,
+    rangeActive,
+    appliedRange: applied,
     fetch,
     fetchTop,
     setFilter,
     setSearch,
+    setDueRange,
+    clearDueRange,
     clearFilters,
     setSort,
     setPage,

@@ -5,6 +5,7 @@ import { formatDue } from "../lib/dates";
 import { scrollBehavior } from "../lib/motion";
 import CompleteDialog from "./CompleteDialog.vue";
 import LevelPill from "./LevelPill.vue";
+import OverdueBadge from "./OverdueBadge.vue";
 import StatusPill from "./StatusPill.vue";
 
 const props = defineProps<{ items: OrderDto[]; selectedId: string | null; revealId: string | null }>();
@@ -171,7 +172,10 @@ watch(
           </td>
           <td class="num">{{ quantityText(o.quantity) }}</td>
           <td><StatusPill :status="o.status" /></td>
-          <td class="nowrap" :class="{ late: o.overdue }">{{ formatDue(o.dueDate, o.daysUntilDue, o.overdue) }}</td>
+          <td class="nowrap" :class="{ late: o.overdue }">
+            <span>{{ formatDue(o.dueDate, o.daysUntilDue, o.overdue) }}</span>
+            <OverdueBadge v-if="o.overdue && o.status !== 'Completed'" class="late-badge" />
+          </td>
           <td>
             <div v-if="o.priorityScore !== null && o.priorityLevel !== null" class="priority">
               <span class="score-line">
@@ -295,6 +299,10 @@ td {
 
 .row.selected {
   background: #e1ecfa;
+}
+
+.late-badge {
+  margin-left: 6px;
 }
 
 .late {

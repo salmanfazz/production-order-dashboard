@@ -7,8 +7,8 @@ import { daysBetween, isRealDate } from "./dates";
  * preview can answer without a request. The server stays the authority: it scores the created order.
  */
 export const PRIORITY = {
-  dueWeight: 60,
-  quantityWeight: 40,
+  dueWeight: 80,
+  quantityWeight: 20,
   horizonDays: 14,
   quantityCap: 2000,
   high: 70,

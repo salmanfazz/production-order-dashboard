@@ -179,8 +179,16 @@ describe("OrdersTable", () => {
 
   it("shows an overdue date with the days late", () => {
     const wrapper = mountTable();
-    expect(row(wrapper, "ORD-1004").findAll("td")[4]!.text()).toBe("Mon 14 Dec (2 days late)");
+    expect(row(wrapper, "ORD-1004").findAll("td")[4]!.text()).toBe("Mon 14 Dec (2 days late)Overdue");
     expect(row(wrapper, "ORD-1002").findAll("td")[4]!.text()).toBe("Sun 20 Dec");
+    wrapper.unmount();
+  });
+
+  it("shows the Overdue badge only on an overdue open order", () => {
+    const wrapper = mountTable();
+    expect(row(wrapper, "ORD-1004").find(".late-badge").text()).toBe("Overdue");
+    expect(row(wrapper, "ORD-1002").find(".late-badge").exists()).toBe(false);
+    expect(row(wrapper, "ORD-1005").find(".late-badge").exists()).toBe(false);
     wrapper.unmount();
   });
 
