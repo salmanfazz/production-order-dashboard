@@ -1,0 +1,687 @@
+import { createPinia, setActivePinia } from "pinia";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ApiError } from "../src/api/client";
+import type { ApiClient, QueryParams } from "../src/api/client";
+import type { Counts, ListResponse, OrderDto, OrderEvent, Status } from "../src/api/types";
+import { setOrdersApi, useOrdersStore } from "../src/stores/orders";
+
+function order(id: string, status: Status = "Pending", extra: Partial<OrderDto> = {}): OrderDto {
+  return {
+    id,
+    product: `Product ${id}`,
+    quantity: 100,
+    status,
+    dueDate: "2026-12-20",
+    priorityScore: status === "Completed" ? null : 50,
+    priorityLevel: status === "Completed" ? null : "Medium",
+    overdue: false,
+    daysUntilDue: 3,
+    priorityBreakdown: null,
+    priorityReason: null,
+    ...extra,
+  };
+}
+
+const COUNTS: Counts = { all: 3, Pending: 2, "In Progress": 1, Completed: 0 };
+
+function list(items: OrderDto[], counts: Counts = COUNTS, total = items.length): ListResponse {
+  return { items, page: 1, pageSize: 20, total, counts };
+}
+
+interface Fake {
+  get: ReturnType<typeof vi.fn>;
+  post: ReturnType<typeof vi.fn>;
+  patch: ReturnType<typeof vi.fn>;
+}
+
+function fakeClient(): Fake {
+  return { get: vi.fn(), post: vi.fn(), patch: vi.fn() };
+}
+
+/** Answers list calls by whether they are the top-3 call (`pageSize=3`) or the main list. */
+function answerLists(client: Fake, main: OrderDto[], top: OrderDto[] = main.slice(0, 3)) {
+  client.get.mockImplementation(async (path: string, params?: QueryParams) => {
+    if (path === "/api/orders") return params?.pageSize === 3 ? list(top) : list(main);
+    throw new Error(`unexpected GET ${path}`);
+  });
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+let client: Fake;
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  setActivePinia(createPinia());
+  client = fakeClient();
+  setOrdersApi(client as unknown as ApiClient);
+});
+
+afterEach(() => {
+  setOrdersApi(null);
+  vi.useRealTimers();
+});
+
+describe("defaults", () => {
+  it("starts on priority sort, filter All, page 1 of 20", () => {
+    const s = useOrdersStore();
+    expect(s.query).toEqual({ page: 1, pageSize: 20, filter: "All", q: "", sort: "priority", reverse: false });
+    expect(s.items).toEqual([]);
+    expect(s.notice).toBeNull();
+    expect(s.error).toBeNull();
+    expect(s.selectedId).toBeNull();
+  });
+});
+
+describe("fetch", () => {
+  it("sends sort and page, and no status or q for the default view", async () => {
+    answerLists(client, [order("ORD-1001")]);
+    const s = useOrdersStore();
+    await s.fetch();
+    expect(client.get).toHaveBeenCalledWith("/api/orders", { page: 1, pageSize: 20, sort: "priority" });
+    expect(s.items).toHaveLength(1);
+    expect(s.total).toBe(1);
+    expect(s.counts).toEqual(COUNTS);
+    expect(s.loading).toBe(false);
+  });
+
+  it("maps the filter to status, trims q and sends dir=reverse only when reversed", async () => {
+    answerLists(client, []);
+    const s = useOrdersStore();
+    s.query.filter = "In Progress";
+    s.query.q = "  valve ";
+    s.query.sort = "due";
+    s.query.reverse = true;
+    s.query.page = 2;
+    await s.fetch();
+    expect(client.get).toHaveBeenCalledWith("/api/orders", {
+      page: 2,
+      pageSize: 20,
+      sort: "due",
+      status: "In Progress",
+      q: "valve",
+      dir: "reverse",
+    });
+  });
+
+  it("does not send q when it is only spaces", async () => {
+    answerLists(client, []);
+    const s = useOrdersStore();
+    s.query.q = "   ";
+    await s.fetch();
+    expect(client.get.mock.calls[0]?.[1]).not.toHaveProperty("q");
+  });
+
+  it("a failed fetch sets error and clears loading", async () => {
+    client.get.mockRejectedValue(new ApiError(404, "Nothing here."));
+    const s = useOrdersStore();
+    const run = s.fetch();
+    expect(s.loading).toBe(true);
+    await run;
+    expect(s.error).toBe("Nothing here.");
+    expect(s.loading).toBe(false);
+  });
+
+  it("page 1 empty while the total says rows exist is a load error, not an endless loading state", async () => {
+    client.get.mockImplementation(async () => list([], COUNTS, 12));
+    const s = useOrdersStore();
+    await s.fetch();
+    expect(s.loading).toBe(false);
+    expect(s.error).toBe("The server returned an incomplete list.");
+    expect(s.items).toEqual([]);
+    expect(s.total).toBe(0);
+    answerLists(client, [order("ORD-1001")]);
+    await s.fetch();
+    expect(s.error).toBeNull();
+    expect(s.items).toHaveLength(1);
+  });
+
+  it("clearFilters resets filter, search and page, and fetches exactly once", async () => {
+    answerLists(client, [order("ORD-1001")]);
+    const s = useOrdersStore();
+    s.query.filter = "Pending";
+    s.query.q = "zzz";
+    s.query.page = 3;
+    s.query.sort = "due";
+    await s.clearFilters();
+    expect(s.query).toMatchObject({ filter: "All", q: "", page: 1, sort: "due" });
+    expect(client.get).toHaveBeenCalledTimes(1);
+    expect(client.get.mock.calls[0]?.[1]).not.toHaveProperty("q");
+    expect(client.get.mock.calls[0]?.[1]).not.toHaveProperty("status");
+  });
+
+  it("clearFilters refetches once even when nothing was active", async () => {
+    answerLists(client, [order("ORD-1001")]);
+    const s = useOrdersStore();
+    await s.clearFilters();
+    expect(client.get).toHaveBeenCalledTimes(1);
+  });
+
+  it("says the server is waking up when the FIRST load fails with no answer or a 5xx", async () => {
+    const s = useOrdersStore();
+    client.get.mockRejectedValueOnce(new ApiError(0, "Could not reach the server."));
+    await s.fetch();
+    expect(s.error).toBe("The server is waking up or unreachable.");
+    client.get.mockRejectedValueOnce(new ApiError(503, "Unavailable."));
+    await s.fetch();
+    expect(s.error).toBe("The server is waking up or unreachable.");
+  });
+
+  it("uses the server's own message once a load has succeeded, until reset", async () => {
+    answerLists(client, [order("ORD-1001")]);
+    const s = useOrdersStore();
+    await s.fetch();
+    client.get.mockRejectedValueOnce(new ApiError(500, "Something went wrong."));
+    await s.fetch();
+    expect(s.error).toBe("Something went wrong.");
+    s.reset();
+    client.get.mockRejectedValueOnce(new ApiError(500, "Something went wrong."));
+    await s.fetch();
+    expect(s.error).toBe("The server is waking up or unreachable.");
+  });
+
+  it("clears an earlier error on the next successful fetch", async () => {
+    client.get.mockRejectedValueOnce(new ApiError(0, "Could not reach the server."));
+    const s = useOrdersStore();
+    await s.fetch();
+    expect(s.error).not.toBeNull();
+    answerLists(client, [order("ORD-1001")]);
+    await s.fetch();
+    expect(s.error).toBeNull();
+  });
+
+  it("a slow older response never overwrites a newer one", async () => {
+    const slow = deferred<ListResponse>();
+    const fast = deferred<ListResponse>();
+    client.get.mockReturnValueOnce(slow.promise).mockReturnValueOnce(fast.promise);
+    const s = useOrdersStore();
+    const first = s.fetch();
+    const second = s.fetch();
+    fast.resolve(list([order("ORD-1002")]));
+    await second;
+    expect(s.items.map((o) => o.id)).toEqual(["ORD-1002"]);
+    slow.resolve(list([order("ORD-1001")]));
+    await first;
+    expect(s.items.map((o) => o.id)).toEqual(["ORD-1002"]);
+    expect(s.loading).toBe(false);
+  });
+
+  it("a slow older failure does not set an error over a newer success", async () => {
+    const slow = deferred<ListResponse>();
+    const fast = deferred<ListResponse>();
+    client.get.mockReturnValueOnce(slow.promise).mockReturnValueOnce(fast.promise);
+    const s = useOrdersStore();
+    const first = s.fetch();
+    const second = s.fetch();
+    fast.resolve(list([order("ORD-1002")]));
+    await second;
+    slow.reject(new ApiError(500, "boom"));
+    await first;
+    expect(s.error).toBeNull();
+  });
+});
+
+describe("fetch when the page no longer exists", () => {
+  it("steps back to the last page that exists and keeps loading true meanwhile", async () => {
+    const second = deferred<ListResponse>();
+    client.get.mockResolvedValueOnce(list([], COUNTS, 5)).mockReturnValueOnce(second.promise);
+    const s = useOrdersStore();
+    s.query.page = 2;
+    const run = s.fetch();
+    await vi.waitFor(() => expect(client.get).toHaveBeenCalledTimes(2));
+    expect(s.loading).toBe(true);
+    expect(s.query.page).toBe(1);
+    second.resolve(list([order("ORD-1001")], COUNTS, 5));
+    await run;
+    expect(client.get).toHaveBeenLastCalledWith("/api/orders", { page: 1, pageSize: 20, sort: "priority" });
+    expect(s.items.map((o) => o.id)).toEqual(["ORD-1001"]);
+    expect(s.total).toBe(5);
+    expect(s.loading).toBe(false);
+  });
+
+  it("goes to the last existing page, not always page 1", async () => {
+    client.get
+      .mockResolvedValueOnce(list([], COUNTS, 45))
+      .mockResolvedValueOnce(list([order("ORD-1041")], COUNTS, 45));
+    const s = useOrdersStore();
+    s.query.page = 5;
+    await s.fetch();
+    expect(s.query.page).toBe(3);
+    expect(s.items).toHaveLength(1);
+  });
+
+  it("does not loop on a genuinely empty result", async () => {
+    client.get.mockResolvedValue(list([], { ...COUNTS, all: 0 }, 0));
+    const s = useOrdersStore();
+    s.query.page = 2;
+    await s.fetch();
+    expect(client.get).toHaveBeenCalledTimes(1);
+    expect(s.query.page).toBe(2);
+    expect(s.items).toEqual([]);
+    expect(s.loading).toBe(false);
+  });
+});
+
+describe("fetchTop", () => {
+  it("asks for the three highest open priorities", async () => {
+    answerLists(client, [], [order("ORD-1001"), order("ORD-1002")]);
+    const s = useOrdersStore();
+    await s.fetchTop();
+    expect(client.get).toHaveBeenCalledWith("/api/orders", { status: "open", sort: "priority", pageSize: 3 });
+    expect(s.top.map((o) => o.id)).toEqual(["ORD-1001", "ORD-1002"]);
+  });
+
+  it("keeps the earlier panel when the call fails", async () => {
+    answerLists(client, [], [order("ORD-1001")]);
+    const s = useOrdersStore();
+    await s.fetchTop();
+    client.get.mockRejectedValue(new ApiError(500, "boom"));
+    await s.fetchTop();
+    expect(s.top.map((o) => o.id)).toEqual(["ORD-1001"]);
+  });
+});
+
+describe("query setters", () => {
+  it("setSort on the active key flips reverse; a new key sets it false", async () => {
+    answerLists(client, []);
+    const s = useOrdersStore();
+    await s.setSort("priority");
+    expect(s.query.sort).toBe("priority");
+    expect(s.query.reverse).toBe(true);
+    await s.setSort("priority");
+    expect(s.query.reverse).toBe(false);
+    await s.setSort("priority");
+    await s.setSort("due");
+    expect(s.query.sort).toBe("due");
+    expect(s.query.reverse).toBe(false);
+  });
+
+  it("setSort, setFilter and setSearch reset the page to 1 and refetch", async () => {
+    answerLists(client, []);
+    const s = useOrdersStore();
+    for (const act of [() => s.setSort("due"), () => s.setFilter("Pending"), () => s.setSearch("hinge")]) {
+      s.query.page = 3;
+      client.get.mockClear();
+      await act();
+      expect(s.query.page).toBe(1);
+      expect(client.get).toHaveBeenCalledTimes(1);
+    }
+    expect(s.query.filter).toBe("Pending");
+    expect(s.query.q).toBe("hinge");
+  });
+
+  it("setPage sets the page and refetches", async () => {
+    answerLists(client, []);
+    const s = useOrdersStore();
+    await s.setPage(2);
+    expect(s.query.page).toBe(2);
+    expect(client.get).toHaveBeenCalledWith("/api/orders", { page: 2, pageSize: 20, sort: "priority" });
+  });
+
+  it("clears the highlighted new order when the view changes", async () => {
+    answerLists(client, []);
+    const s = useOrdersStore();
+    s.revealId = "ORD-1007";
+    await s.setPage(2);
+    expect(s.revealId).toBeNull();
+  });
+});
+
+describe("changeStatus", () => {
+  async function loaded(items: OrderDto[]) {
+    answerLists(client, items);
+    const s = useOrdersStore();
+    await s.fetch();
+    await s.fetchTop();
+    client.get.mockClear();
+    return s;
+  }
+
+  it("updates the row at once, then reports success with undo", async () => {
+    const s = await loaded([order("ORD-1002", "Pending"), order("ORD-1003", "Pending")]);
+    const patch = deferred<OrderDto>();
+    client.patch.mockReturnValue(patch.promise);
+
+    const run = s.changeStatus("ORD-1002", "In Progress");
+    expect(s.items.find((o) => o.id === "ORD-1002")?.status).toBe("In Progress");
+    expect(s.top.find((o) => o.id === "ORD-1002")?.status).toBe("In Progress");
+    expect(client.patch).toHaveBeenCalledWith("/api/orders/ORD-1002", { status: "In Progress" });
+
+    patch.resolve(order("ORD-1002", "In Progress"));
+    await run;
+    expect(s.notice).toMatchObject({ kind: "ok", text: "ORD-1002 is now In Progress." });
+    expect(typeof s.notice?.undo).toBe("function");
+    expect(s.notice?.retry).toBeUndefined();
+  });
+
+  it("refreshes the list and the top panel after a success", async () => {
+    const s = await loaded([order("ORD-1002", "Pending")]);
+    client.patch.mockResolvedValue(order("ORD-1002", "In Progress"));
+    await s.changeStatus("ORD-1002", "In Progress");
+    const calls = client.get.mock.calls.map((c) => c[1]);
+    expect(calls).toContainEqual({ page: 1, pageSize: 20, sort: "priority" });
+    expect(calls).toContainEqual({ status: "open", sort: "priority", pageSize: 3 });
+  });
+
+  it("the ok notice clears itself after 8000 ms", async () => {
+    const s = await loaded([order("ORD-1002", "Pending")]);
+    client.patch.mockResolvedValue(order("ORD-1002", "In Progress"));
+    await s.changeStatus("ORD-1002", "In Progress");
+    vi.advanceTimersByTime(7999);
+    expect(s.notice).not.toBeNull();
+    vi.advanceTimersByTime(1);
+    expect(s.notice).toBeNull();
+  });
+
+  it("a newer notice cancels the old timer", async () => {
+    const s = await loaded([order("ORD-1002", "Pending"), order("ORD-1003", "Pending")]);
+    client.patch.mockResolvedValue(order("ORD-1002", "In Progress"));
+    await s.changeStatus("ORD-1002", "In Progress");
+    vi.advanceTimersByTime(5000);
+    await s.changeStatus("ORD-1003", "In Progress");
+    vi.advanceTimersByTime(5000);
+    expect(s.notice?.text).toBe("ORD-1003 is now In Progress.");
+    vi.advanceTimersByTime(3000);
+    expect(s.notice).toBeNull();
+  });
+
+  it("undo sends the previous status and says it is back", async () => {
+    const s = await loaded([order("ORD-1002", "Pending")]);
+    client.patch.mockResolvedValue(order("ORD-1002", "In Progress"));
+    answerLists(client, [order("ORD-1002", "In Progress")]); // what the server now holds
+    await s.changeStatus("ORD-1002", "In Progress");
+    client.patch.mockClear();
+    client.patch.mockResolvedValue(order("ORD-1002", "Pending"));
+    await s.notice?.undo?.();
+    expect(client.patch).toHaveBeenCalledWith("/api/orders/ORD-1002", { status: "Pending" });
+    expect(s.notice).toMatchObject({ kind: "ok", text: "ORD-1002 is back to Pending." });
+    expect(s.notice?.undo).toBeUndefined();
+  });
+
+  it("on ApiError the row returns to its old status and an error notice with retry stays up", async () => {
+    const s = await loaded([order("ORD-1002", "Pending")]);
+    client.patch.mockRejectedValue(new ApiError(500, "The server did not respond."));
+    await s.changeStatus("ORD-1002", "In Progress");
+    expect(s.items[0]?.status).toBe("Pending");
+    expect(s.top[0]?.status).toBe("Pending");
+    expect(s.notice).toMatchObject({
+      kind: "error",
+      text: "Could not change ORD-1002 to In Progress. The server did not respond. It is still Pending.",
+    });
+    expect(typeof s.notice?.retry).toBe("function");
+    expect(s.notice?.undo).toBeUndefined();
+    vi.advanceTimersByTime(60_000);
+    expect(s.notice?.kind).toBe("error");
+  });
+
+  it("a server message ends in one full stop, and no response reads 'The server did not respond.'", async () => {
+    const s = await loaded([order("ORD-1002", "Pending")]);
+    client.patch.mockRejectedValueOnce(new ApiError(500, "Something went wrong"));
+    await s.changeStatus("ORD-1002", "In Progress");
+    expect(s.notice?.text).toBe("Could not change ORD-1002 to In Progress. Something went wrong. It is still Pending.");
+    client.patch.mockRejectedValueOnce(new ApiError(0, "Could not reach the server."));
+    await s.changeStatus("ORD-1002", "In Progress");
+    expect(s.notice?.text).toBe("Could not change ORD-1002 to In Progress. The server did not respond. It is still Pending.");
+  });
+
+  it("retry runs the same change again", async () => {
+    const s = await loaded([order("ORD-1002", "Pending")]);
+    client.patch.mockRejectedValueOnce(new ApiError(0, "Could not reach the server."));
+    await s.changeStatus("ORD-1002", "In Progress");
+    client.patch.mockResolvedValue(order("ORD-1002", "In Progress"));
+    await s.notice?.retry?.();
+    expect(client.patch).toHaveBeenLastCalledWith("/api/orders/ORD-1002", { status: "In Progress" });
+    expect(s.notice).toMatchObject({ kind: "ok", text: "ORD-1002 is now In Progress." });
+  });
+
+  it("a 409 refreshes the list so the real status shows", async () => {
+    const s = await loaded([order("ORD-1002", "Pending")]);
+    client.patch.mockRejectedValue(new ApiError(409, "ORD-1002 is already In Progress."));
+    answerLists(client, [order("ORD-1002", "In Progress")]);
+    await s.changeStatus("ORD-1002", "Completed");
+    expect(s.notice?.kind).toBe("error");
+    expect(s.notice?.text).toBe("Could not change ORD-1002 to Completed. ORD-1002 is already In Progress.");
+    expect(s.items[0]?.status).toBe("In Progress");
+    expect(client.get).toHaveBeenCalled();
+  });
+
+  it("ignores a second change for the same order while one is in flight", async () => {
+    const s = await loaded([order("ORD-1002", "Pending")]);
+    const patch = deferred<OrderDto>();
+    client.patch.mockReturnValue(patch.promise);
+    const first = s.changeStatus("ORD-1002", "In Progress");
+    await s.changeStatus("ORD-1002", "In Progress");
+    expect(client.patch).toHaveBeenCalledTimes(1);
+    patch.resolve(order("ORD-1002", "In Progress"));
+    await first;
+    // Free again afterwards.
+    client.patch.mockResolvedValue(order("ORD-1002", "Completed"));
+    await s.changeStatus("ORD-1002", "Completed");
+    expect(client.patch).toHaveBeenCalledTimes(2);
+  });
+
+  it("a refresh that lands during the call does not undo the optimistic row", async () => {
+    const s = await loaded([order("ORD-1002", "Pending")]);
+    const patch = deferred<OrderDto>();
+    client.patch.mockReturnValue(patch.promise);
+    const run = s.changeStatus("ORD-1002", "In Progress");
+    answerLists(client, [order("ORD-1002", "Pending")]);
+    await s.fetch();
+    expect(s.items[0]?.status).toBe("In Progress");
+    patch.resolve(order("ORD-1002", "In Progress"));
+    await run;
+  });
+
+  it("undo still works after the refresh dropped the row from every list", async () => {
+    const s = await loaded([order("ORD-1002", "Pending")]);
+    s.query.filter = "Pending";
+    client.patch.mockResolvedValue(order("ORD-1002", "In Progress"));
+    answerLists(client, [], []); // the row no longer matches the filter
+    await s.changeStatus("ORD-1002", "In Progress");
+    expect(s.items).toEqual([]);
+    expect(s.top).toEqual([]);
+
+    client.patch.mockClear();
+    client.patch.mockResolvedValue(order("ORD-1002", "Pending"));
+    await s.notice?.undo?.();
+    expect(client.patch).toHaveBeenCalledWith("/api/orders/ORD-1002", { status: "Pending" });
+    expect(s.notice).toMatchObject({ kind: "ok", text: "ORD-1002 is back to Pending." });
+  });
+
+  it("retry still works after a 409 refresh dropped the row", async () => {
+    const s = await loaded([order("ORD-1002", "Pending")]);
+    client.patch.mockRejectedValueOnce(new ApiError(409, "ORD-1002 cannot move to Completed."));
+    answerLists(client, [], []);
+    await s.changeStatus("ORD-1002", "Completed");
+    expect(s.items).toEqual([]);
+
+    client.patch.mockClear();
+    client.patch.mockResolvedValue(order("ORD-1002", "Completed"));
+    await s.notice?.retry?.();
+    expect(client.patch).toHaveBeenCalledWith("/api/orders/ORD-1002", { status: "Completed" });
+    expect(s.notice).toMatchObject({ kind: "ok", text: "ORD-1002 is now Completed." });
+  });
+
+  it("does nothing for an unknown order or an unchanged status", async () => {
+    const s = await loaded([order("ORD-1002", "Pending")]);
+    await s.changeStatus("ORD-9999", "In Progress");
+    await s.changeStatus("ORD-1002", "Pending");
+    expect(client.patch).not.toHaveBeenCalled();
+  });
+});
+
+describe("createOrder", () => {
+  const input = { product: "Gasket", quantity: 40, dueDate: "2026-12-30" };
+
+  it("posts, resets the view to newest-first, reveals the new order and refreshes", async () => {
+    answerLists(client, [order("ORD-1007")]);
+    client.post.mockResolvedValue(order("ORD-1007"));
+    const s = useOrdersStore();
+    s.query.filter = "Completed";
+    s.query.q = "x";
+    s.query.sort = "due";
+    s.query.reverse = true;
+    s.query.page = 4;
+
+    await s.createOrder(input);
+
+    expect(client.post).toHaveBeenCalledWith("/api/orders", input);
+    expect(s.query).toMatchObject({ filter: "All", q: "", sort: "newest", reverse: false, page: 1 });
+    expect(s.revealId).toBe("ORD-1007");
+    expect(s.notice).toMatchObject({ kind: "ok", text: "ORD-1007 was created." });
+    expect(client.get).toHaveBeenCalledWith("/api/orders", { page: 1, pageSize: 20, sort: "newest" });
+    expect(client.get).toHaveBeenCalledWith("/api/orders", { status: "open", sort: "priority", pageSize: 3 });
+    vi.advanceTimersByTime(8000);
+    expect(s.notice).toBeNull();
+  });
+
+  it("rethrows the ApiError and sets no notice or query change on failure", async () => {
+    const err = new ApiError(400, "Quantity must be a whole number.");
+    client.post.mockRejectedValue(err);
+    const s = useOrdersStore();
+    s.query.filter = "Pending";
+    await expect(s.createOrder(input)).rejects.toBe(err);
+    expect(s.notice).toBeNull();
+    expect(s.revealId).toBeNull();
+    expect(s.query.filter).toBe("Pending");
+    expect(client.get).not.toHaveBeenCalled();
+  });
+});
+
+describe("selection and history", () => {
+  const events: OrderEvent[] = [
+    { id: 2, orderId: "ORD-1001", type: "STATUS_CHANGED", from: "Pending", to: "In Progress", actor: "m@x.co", at: "2026-12-14T07:55:00Z" },
+    { id: 1, orderId: "ORD-1001", type: "CREATED", from: null, to: "Pending", actor: "m@x.co", at: "2026-12-10T08:40:00Z" },
+  ];
+
+  it("select loads the history; closeSelection clears both", async () => {
+    client.get.mockResolvedValue({ events, total: 2 });
+    const s = useOrdersStore();
+    await s.select("ORD-1001");
+    expect(client.get).toHaveBeenCalledWith("/api/orders/ORD-1001/history");
+    expect(s.selectedId).toBe("ORD-1001");
+    expect(s.history).toEqual(events);
+    s.closeSelection();
+    expect(s.selectedId).toBeNull();
+    expect(s.history).toEqual([]);
+  });
+
+  it("clears the previous history first and ignores a stale response", async () => {
+    const slow = deferred<{ events: OrderEvent[]; total: number }>();
+    client.get.mockReturnValueOnce(slow.promise).mockResolvedValueOnce({ events: [], total: 0 });
+    const s = useOrdersStore();
+    s.history = events;
+    const first = s.select("ORD-1001");
+    expect(s.history).toEqual([]);
+    await s.select("ORD-1002");
+    slow.resolve({ events, total: 2 });
+    await first;
+    expect(s.selectedId).toBe("ORD-1002");
+    expect(s.history).toEqual([]);
+  });
+
+  it("a response that arrives after closeSelection is dropped", async () => {
+    const slow = deferred<{ events: OrderEvent[]; total: number }>();
+    client.get.mockReturnValue(slow.promise);
+    const s = useOrdersStore();
+    const run = s.select("ORD-1001");
+    s.closeSelection();
+    slow.resolve({ events, total: 2 });
+    await run;
+    expect(s.history).toEqual([]);
+  });
+
+  it("a failed history load leaves an empty feed and a message", async () => {
+    client.get.mockRejectedValue(new ApiError(404, "Order not found."));
+    const s = useOrdersStore();
+    await s.select("ORD-1001");
+    expect(s.history).toEqual([]);
+    expect(s.historyError).toBe("Order not found.");
+  });
+});
+
+describe("dismissNotice", () => {
+  it("clears the notice and its timer", async () => {
+    answerLists(client, [order("ORD-1002", "Pending")]);
+    client.patch.mockResolvedValue(order("ORD-1002", "In Progress"));
+    const s = useOrdersStore();
+    await s.fetch();
+    await s.changeStatus("ORD-1002", "In Progress");
+    s.dismissNotice();
+    expect(s.notice).toBeNull();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe("reset", () => {
+  it("returns every part of the store to its starting state and stops the notice timer", async () => {
+    answerLists(client, [order("ORD-1002", "Pending")]);
+    client.patch.mockResolvedValue(order("ORD-1002", "In Progress"));
+    const s = useOrdersStore();
+    await s.fetch();
+    await s.fetchTop();
+    await s.select("ORD-1002");
+    await s.changeStatus("ORD-1002", "In Progress");
+    s.query.filter = "Pending";
+    s.query.q = "x";
+    s.query.page = 3;
+    s.revealId = "ORD-1002";
+    s.error = "boom";
+    expect(vi.getTimerCount()).toBeGreaterThan(0);
+
+    s.reset();
+
+    expect(s.query).toEqual({ page: 1, pageSize: 20, filter: "All", q: "", sort: "priority", reverse: false });
+    expect(s.items).toEqual([]);
+    expect(s.top).toEqual([]);
+    expect(s.total).toBe(0);
+    expect(s.counts).toEqual({ all: 0, Pending: 0, "In Progress": 0, Completed: 0 });
+    expect(s.selectedId).toBeNull();
+    expect(s.history).toEqual([]);
+    expect(s.historyError).toBeNull();
+    expect(s.notice).toBeNull();
+    expect(s.revealId).toBeNull();
+    expect(s.error).toBeNull();
+    expect(s.loading).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("drops responses that were still in flight when it ran", async () => {
+    const list1 = deferred<ListResponse>();
+    const top1 = deferred<ListResponse>();
+    client.get.mockImplementation((_path: string, params?: QueryParams) => (params?.pageSize === 3 ? top1.promise : list1.promise));
+    const s = useOrdersStore();
+    const fetching = s.fetch();
+    const fetchingTop = s.fetchTop();
+    s.reset();
+    list1.resolve(list([order("ORD-1001")]));
+    top1.resolve(list([order("ORD-1001")]));
+    await fetching;
+    await fetchingTop;
+    expect(s.items).toEqual([]);
+    expect(s.top).toEqual([]);
+    expect(s.loading).toBe(false);
+  });
+
+  it("forgets in-flight status changes, so a failure after reset sets no notice", async () => {
+    answerLists(client, [order("ORD-1002", "Pending")]);
+    const s = useOrdersStore();
+    await s.fetch();
+    const patch = deferred<OrderDto>();
+    client.patch.mockReturnValue(patch.promise);
+    const change = s.changeStatus("ORD-1002", "In Progress");
+    s.reset();
+    patch.reject(new ApiError(500, "Something went wrong."));
+    await change;
+    expect(s.notice).toBeNull();
+    expect(s.items).toEqual([]);
+  });
+});
