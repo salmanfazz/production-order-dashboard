@@ -247,3 +247,4 @@
 - **Names checked across tasks:** `PriorityScorer`, `OrderDto`, `Counts`, `changeStatus`, `listOpen` and `listCompleted` are defined once and used with the same names later.
 
 
+Date: 19 December 2026. Priority score uses 80/20. Dashboard includes due-date range filter, table-header sorting, and Reset filters and sort.

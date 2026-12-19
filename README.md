@@ -11,7 +11,7 @@ It was built for the SuDu AI full-stack pre-task. The focus is simple: a clear o
 - Updates order status: Pending, In Progress, Completed.
 - Searches by product name or order ID.
 - Filters by status.
-- Sorts by priority, due date, or newest.
+- Sorts from the table headers, with Priority highest first by default.
 - Pages through large order lists.
 - Shows a priority score for open orders.
 - Shows activity history for the selected order.
@@ -201,6 +201,7 @@ review as one ERP module.
 | Express with TypeScript | Express is recommended in the brief. TypeScript helps keep API request and response shapes consistent. | Build step is needed, but type errors are caught earlier. |
 | JWT login | The brief lists auth as optional. A simple manager login makes the dashboard feel like an internal ERP tool, not a public page. | No registration or role management yet. That is enough for this pre-task. |
 | Priority score as a transparent rule | The brief recommends a mock AI priority score from quantity and due date. I used a clear formula so managers can see why an order is high priority. | It is not a trained model. The value is explainability, not prediction. |
+| Completed is final | The brief only needs Pending, In Progress, and Completed. Reopen does not follow that status flow, so I removed it. | If a manager completes by mistake, a real ERP would need an admin correction flow later. |
 | Activity history | Managers need to trace who changed an order and when. This also helps if status changes are questioned later. | Extra table and UI, but small and useful. |
 | Server-side search, filter, sort, and paging | The browser should not load every order. This keeps the dashboard usable when order data grows. | More API query handling, but better for scalability. |
 
@@ -235,8 +236,8 @@ Current test counts:
 
 | Suite | Result |
 |---|---:|
-| Backend | 216 passed |
-| Frontend | 258 passed |
+| Backend | 227 passed |
+| Frontend | 288 passed |
 
 Tests cover API validation, status rules, priority scoring, authentication, history, frontend states, dialogs, pagination, and error handling.
 
@@ -328,3 +329,4 @@ Each phase explains the prompt, the AI output, and how the output was used.
 - Deployment must be tested after the hosted URLs and environment variables are set.
 
 
+Dashboard filters include status, search, and due-date range. Table headers support sorting, and **Reset filters and sort** returns the view to Priority highest first.
